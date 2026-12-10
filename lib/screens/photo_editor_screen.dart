@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/gps_metadata.dart';
@@ -104,7 +103,17 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
       if (!mounted) return;
 
       final String message;
-      if (_saveToDeviceGallery && outcome.exportedToDeviceGallery) {
+      if (kIsWeb) {
+        if (_saveToDeviceGallery && outcome.exportedToDeviceGallery) {
+          message = _gps != null
+              ? 'Foto guardada y JPEG descargado con efecto y metadata GPS.'
+              : 'Foto guardada y JPEG descargado con efecto (sin señal GPS).';
+        } else {
+          message = _gps != null
+              ? 'Foto guardada en la galería de la sesión con metadata GPS.'
+              : 'Foto guardada en la galería de la sesión (sin señal GPS).';
+        }
+      } else if (_saveToDeviceGallery && outcome.exportedToDeviceGallery) {
         message = _gps != null
             ? 'Foto guardada con efecto y metadata GPS en la app y en tu galería.'
             : 'Foto guardada con efecto en la app y en tu galería (sin señal GPS).';
@@ -294,7 +303,11 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    title: const Text('Guardar también en galería del dispositivo'),
+                    title: Text(
+                      kIsWeb
+                          ? 'Descargar archivo JPEG con metadata EXIF'
+                          : 'Guardar también en galería del dispositivo',
+                    ),
                     value: _saveToDeviceGallery,
                     onChanged: _isSaving
                         ? null

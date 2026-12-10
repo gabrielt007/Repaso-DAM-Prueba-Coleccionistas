@@ -1,13 +1,12 @@
-import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:gal/gal.dart';
-import 'package:intl/intl.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/saved_photo.dart';
 import 'photo_processor_service.dart';
+import 'storage/photo_storage_io.dart'
+    if (dart.library.js_interop) 'storage/photo_storage_web.dart'
+    as platform;
 
 class SavePhotoOutcome {
   const SavePhotoOutcome({
@@ -21,7 +20,9 @@ class SavePhotoOutcome {
   final String? galleryExportError;
 }
 
-/// Manages persisting processed JPEG photos locally and exporting them to the device gallery.
+/// Platform-agnostic photo persistence service:
+/// - Android / iOS: persists JPEG files in app storage and exports to device Photos via `gal`.
+/// - Web: keeps JPEG photos in session memory and downloads standard EXIF JPEGs via browser Blob.
 class PhotoStorageService {
   const PhotoStorageService({
     this.processor = const PhotoProcessorService(),
@@ -29,99 +30,40 @@ class PhotoStorageService {
 
   final PhotoProcessorService processor;
 
-  static const String _albumName = 'FotosYGps';
-
-  Future<Directory> _getPhotosDirectory() async {
-    final appDir = await getApplicationDocumentsDirectory();
-    final photosDir = Directory(p.join(appDir.path, 'fotosygps_photos'));
-    if (!await photosDir.exists()) {
-      await photosDir.create(recursive: true);
-    }
-    return photosDir;
-  }
-
   Future<SavePhotoOutcome> saveProcessedJpeg({
     required Uint8List jpegBytes,
     required bool exportToDeviceGallery,
-  }) async {
-    final dir = await _getPhotosDirectory();
-    final stamp = DateFormat('yyyyMMdd_HHmmss_SSS').format(DateTime.now());
-    final fileName = 'FOTO_GPS_$stamp.jpg';
-    final file = File(p.join(dir.path, fileName));
-
-    await file.writeAsBytes(jpegBytes, flush: true);
-
-    var exported = false;
-    String? exportError;
-
-    if (exportToDeviceGallery) {
-      try {
-        final hasAccess = await Gal.hasAccess(toAlbum: true);
-        if (!hasAccess) {
-          await Gal.requestAccess(toAlbum: true);
-        }
-        await Gal.putImage(file.path, album: _albumName);
-        exported = true;
-      } catch (error) {
-        exportError = error.toString();
-      }
-    }
-
-    final stat = await file.stat();
-    final exif = processor.readMetadataFromBytes(jpegBytes);
-
-    return SavePhotoOutcome(
-      savedPhoto: SavedPhoto(
-        file: file,
-        fileName: fileName,
-        lastModified: stat.modified,
-        fileSizeBytes: stat.size,
-        exif: exif,
-      ),
-      exportedToDeviceGallery: exported,
-      galleryExportError: exportError,
+  }) {
+    return platform.saveProcessedJpegPlatform(
+      jpegBytes: jpegBytes,
+      exportToDeviceGallery: exportToDeviceGallery,
+      processor: processor,
     );
   }
 
-  Future<List<SavedPhoto>> loadSavedPhotos() async {
-    final dir = await _getPhotosDirectory();
-    if (!await dir.exists()) return const [];
-
-    final entities = await dir.list().toList();
-    final jpegFiles = entities
-        .whereType<File>()
-        .where((f) {
-          final ext = p.extension(f.path).toLowerCase();
-          return ext == '.jpg' || ext == '.jpeg';
-        })
-        .toList();
-
-    final photos = <SavedPhoto>[];
-    for (final file in jpegFiles) {
-      try {
-        final stat = await file.stat();
-        final exif = await processor.readMetadataFromFile(file);
-        photos.add(
-          SavedPhoto(
-            file: file,
-            fileName: p.basename(file.path),
-            lastModified: stat.modified,
-            fileSizeBytes: stat.size,
-            exif: exif,
-          ),
-        );
-      } catch (_) {
-        // Skip unreadable/corrupted files cleanly.
-      }
-    }
-
-    photos.sort((a, b) => b.lastModified.compareTo(a.lastModified));
-    return photos;
+  Future<List<SavedPhoto>> loadSavedPhotos() {
+    return platform.loadSavedPhotosPlatform(processor: processor);
   }
 
-  Future<void> deletePhoto(SavedPhoto photo) async {
-    if (await photo.file.exists()) {
-      await photo.file.delete();
-    }
+  Future<void> deletePhoto(SavedPhoto photo) {
+    return platform.deletePhotoPlatform(photo);
+  }
+
+  /// Exports a previously saved photo (downloads JPEG on Web, saves to device gallery on mobile).
+  Future<bool> exportPhoto(SavedPhoto photo) {
+    return platform.exportPhotoPlatform(photo);
+  }
+
+  /// Builds the appropriate Flutter image widget for [photo] on the current platform.
+  Widget buildPhotoImage(
+    SavedPhoto photo, {
+    BoxFit fit = BoxFit.cover,
+    ImageErrorWidgetBuilder? errorBuilder,
+  }) {
+    return platform.buildPhotoImagePlatform(
+      photo,
+      fit: fit,
+      errorBuilder: errorBuilder,
+    );
   }
 }

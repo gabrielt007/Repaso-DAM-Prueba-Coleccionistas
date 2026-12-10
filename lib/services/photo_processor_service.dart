@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -87,12 +86,6 @@ class PhotoProcessorService {
       jpegQuality: jpegQuality,
     );
     return _processInIsolate(request);
-  }
-
-  /// Reads EXIF GPS and custom capture metadata directly from a JPEG file.
-  Future<PhotoExifMetadata> readMetadataFromFile(File file) async {
-    final bytes = await file.readAsBytes();
-    return readMetadataFromBytes(bytes);
   }
 
   /// Reads EXIF GPS and custom capture metadata directly from JPEG bytes.

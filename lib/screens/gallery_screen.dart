@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/saved_photo.dart';
+import '../services/photo_storage_service.dart';
 import 'photo_detail_screen.dart';
 
 /// Displays all photos captured by the app with their embedded EXIF GPS & effect badges.
@@ -10,6 +11,7 @@ class GalleryScreen extends StatelessWidget {
     super.key,
     required this.photos,
     required this.isLoading,
+    required this.storageService,
     required this.onRefresh,
     required this.onDeletePhoto,
     required this.onGoToCamera,
@@ -17,6 +19,7 @@ class GalleryScreen extends StatelessWidget {
 
   final List<SavedPhoto> photos;
   final bool isLoading;
+  final PhotoStorageService storageService;
   final Future<void> Function() onRefresh;
   final Future<void> Function(SavedPhoto photo) onDeletePhoto;
   final VoidCallback onGoToCamera;
@@ -89,12 +92,14 @@ class GalleryScreen extends StatelessWidget {
                       final photo = photos[index];
                       return _PhotoCard(
                         photo: photo,
+                        storageService: storageService,
                         onTap: () async {
                           final deleted = await Navigator.of(context)
                               .push<bool>(
                                 MaterialPageRoute(
                                   builder: (_) => PhotoDetailScreen(
                                     photo: photo,
+                                    storageService: storageService,
                                     onDelete: onDeletePhoto,
                                   ),
                                 ),
@@ -114,10 +119,12 @@ class GalleryScreen extends StatelessWidget {
 class _PhotoCard extends StatelessWidget {
   const _PhotoCard({
     required this.photo,
+    required this.storageService,
     required this.onTap,
   });
 
   final SavedPhoto photo;
+  final PhotoStorageService storageService;
   final VoidCallback onTap;
 
   @override
@@ -135,8 +142,8 @@ class _PhotoCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.file(
-              photo.file,
+            storageService.buildPhotoImage(
+              photo,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => Container(
                 color: scheme.surfaceContainerHighest,

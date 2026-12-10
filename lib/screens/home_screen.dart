@@ -56,7 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     setState(() {
       _photos = _photos
-          .where((item) => item.file.path != photo.file.path)
+          .where((item) => item.id != photo.id)
           .toList();
     });
   }
@@ -78,6 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
           GalleryScreen(
             photos: _photos,
             isLoading: _isLoadingGallery,
+            storageService: widget.storageService,
             onRefresh: _loadPhotos,
             onDeletePhoto: _handleDeletePhoto,
             onGoToCamera: () => setState(() => _selectedIndex = 0),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../models/gps_metadata.dart';
@@ -71,16 +72,19 @@ class LocationService {
         gps: _toMetadata(position),
       );
     } catch (error) {
-      // Fallback to last known position when indoors or waiting for satellite lock.
-      try {
-        final lastKnown = await Geolocator.getLastKnownPosition();
-        if (lastKnown != null) {
-          return LocationResult(
-            status: LocationAccessStatus.granted,
-            gps: _toMetadata(lastKnown),
-          );
-        }
-      } catch (_) {}
+      // Fallback to last known position when indoors or waiting for satellite lock
+      // (not supported on Flutter Web).
+      if (!kIsWeb) {
+        try {
+          final lastKnown = await Geolocator.getLastKnownPosition();
+          if (lastKnown != null) {
+            return LocationResult(
+              status: LocationAccessStatus.granted,
+              gps: _toMetadata(lastKnown),
+            );
+          }
+        } catch (_) {}
+      }
 
       return LocationResult(
         status: LocationAccessStatus.granted,
@@ -98,9 +102,15 @@ class LocationService {
     ).map(_toMetadata);
   }
 
-  Future<bool> openLocationSettings() => Geolocator.openLocationSettings();
+  Future<bool> openLocationSettings() async {
+    if (kIsWeb) return false;
+    return Geolocator.openLocationSettings();
+  }
 
-  Future<bool> openAppSettings() => Geolocator.openAppSettings();
+  Future<bool> openAppSettings() async {
+    if (kIsWeb) return false;
+    return Geolocator.openAppSettings();
+  }
 
   GpsMetadata _toMetadata(Position position) {
     return GpsMetadata(

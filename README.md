@@ -2,10 +2,10 @@
 
 ![Flutter](https://img.shields.io/badge/Flutter-3.50%2B-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.14%2B-0175C2?logo=dart&logoColor=white)
-![Platforms](https://img.shields.io/badge/Plataformas-Android%20%7C%20iOS-3DDC84)
+![Platforms](https://img.shields.io/badge/Plataformas-Android%20%7C%20iOS%20%7C%20Web-3DDC84)
 ![EXIF](https://img.shields.io/badge/Metadata-EXIF%202.3%20GPS-FF9800)
 
-Aplicación móvil desarrollada en **Flutter** que permite capturar fotografías con vista previa de efectos en tiempo real, obtener la localización GPS del dispositivo e incrustar las coordenadas, altitud, marca de tiempo y notas directamente como **metadata estándar EXIF 2.3** dentro del archivo JPEG final.
+Aplicación multiplataforma desarrollada en **Flutter** (Android, iOS y Web) que permite capturar fotografías con vista previa de efectos en tiempo real, obtener la localización GPS del dispositivo o navegador e incrustar las coordenadas, altitud, marca de tiempo y notas directamente como **metadata estándar EXIF 2.3** dentro del archivo JPEG final.
 
 ---
 
@@ -35,9 +35,9 @@ Aplicación móvil desarrollada en **Flutter** que permite capturar fotografías
   - Respaldo automático a la última ubicación conocida si no hay señal satelital inmediata en interiores.
 - **Editor post-captura**: permite cambiar de efecto antes de guardar, refrescar la posición GPS, añadir una nota/etiqueta personalizada en la metadata EXIF y elegir si exportar además a la galería del sistema.
 - **Procesamiento en segundo plano (*Isolate*)**: la corrección de orientación EXIF, transformación de píxeles, inyección de etiquetas EXIF 2.3 y codificación JPEG se ejecutan mediante `compute(...)` para mantener la interfaz fluida.
-- **Guardado dual**:
-  - Copia interna en el almacenamiento de la app para la pestaña **Galería**.
-  - Exportación opcional al álbum **`FotosYGps`** de la galería nativa (iOS Photos / Android MediaStore) conservando intacta la metadata EXIF.
+- **Guardado dual (Móvil y Web)**:
+  - **Android / iOS**: copia interna en el almacenamiento de la app + exportación opcional al álbum **`FotosYGps`** de la galería nativa (iOS Photos / Android MediaStore) conservando intacta la metadata EXIF.
+  - **Web**: almacenamiento de fotos en la sesión del navegador + descarga directa del archivo `FOTO_GPS_*.jpg` con toda su metadata EXIF 2.3 incrustada (compatible con JS y WebAssembly).
 - **Inspector de metadata EXIF integrado**: lee directamente las cabeceras EXIF del archivo JPEG guardado (sin necesidad de base de datos externa) y muestra coordenadas decimales y DMS (`° ' "`), altitud, precisión, fecha/hora, resolución, efecto aplicado y botón para copiar las coordenadas al portapapeles.
 
 ---
@@ -93,16 +93,22 @@ fotosygps_flutter/
 │   └── app/src/main/AndroidManifest.xml   # Permisos de cámara, GPS y almacenamiento
 ├── ios/
 │   └── Runner/Info.plist                  # Descripciones de uso de cámara, GPS y fotos
+├── web/
+│   ├── index.html                         # Punto de entrada Web (viewport + título)
+│   └── manifest.json                      # Manifiesto PWA con tema oscuro
 ├── lib/
 │   ├── main.dart                          # Punto de entrada y tema Material 3 oscuro
 │   ├── models/
 │   │   ├── gps_metadata.dart              # Modelos GpsMetadata, PhotoExifMetadata y formato DMS
 │   │   ├── photo_effect.dart              # Enum de 9 efectos + matrices ColorFilter
-│   │   └── saved_photo.dart               # Modelo de foto guardada + tamaño + EXIF leído
+│   │   └── saved_photo.dart               # Modelo multiplataforma (filePath en móvil, bytes en Web)
 │   ├── services/
-│   │   ├── location_service.dart          # Permisos, stream en vivo y captura de alta precisión
+│   │   ├── location_service.dart          # Permisos, stream en vivo y captura GPS (móvil + Web)
 │   │   ├── photo_processor_service.dart   # Filtros, viñeta e inyección/lectura EXIF 2.3 en Isolate
-│   │   └── photo_storage_service.dart     # Guardado local y exportación con Gal
+│   │   ├── photo_storage_service.dart     # Fachada multiplataforma con importación condicional
+│   │   └── storage/
+│   │       ├── photo_storage_io.dart      # Implementación Android/iOS (archivos locales + Gal)
+│   │       └── photo_storage_web.dart     # Implementación Web (memoria + descarga Blob JPEG)
 │   ├── screens/
 │   │   ├── home_screen.dart               # Navegación principal (Cámara / Galería)
 │   │   ├── camera_screen.dart             # Cámara en vivo, HUD GPS, flash e importación
@@ -159,20 +165,33 @@ flowchart LR
    flutter pub get
    ```
 
-3. **Ejecutar en un dispositivo conectado**:
+3. **Ejecutar en móvil o en navegador (Web)**:
    ```bash
+   # Ver dispositivos disponibles (Chrome, emuladores, teléfonos)
    flutter devices
+
+   # Ejecutar en navegador Chrome (ambiente Web)
+   flutter run -d chrome
+
+   # Ejecutar en dispositivo móvil conectado
    flutter run
    ```
 
 4. **Compilar para lanzamiento (opcional)**:
    ```bash
+   # Web (carpeta build/web lista para hosting HTTPS)
+   flutter build web
+   # O compilación WebAssembly:
+   flutter build web --wasm
+
    # Android APK
    flutter build apk --release
 
    # iOS (requiere macOS y firma en Xcode)
    flutter build ios --release
    ```
+
+> **Nota sobre Web**: los navegadores permiten acceso a la webcam (`MediaDevices`) y a la API de geolocalización únicamente en contextos seguros (`http://localhost` durante desarrollo o `https://` en producción).
 
 ---
 
@@ -227,7 +246,8 @@ exiftool -G -GPS* -DateTimeOriginal -Software -ImageDescription -UserComment FOT
 | [`image`](https://pub.dev/packages/image) | Procesamiento de píxeles en Dart puro y lectura/escritura EXIF 2.3 |
 | [`gal`](https://pub.dev/packages/gal) | Guardado en la galería del dispositivo preservando metadata EXIF |
 | [`image_picker`](https://pub.dev/packages/image_picker) | Importación de fotos existentes desde la galería del dispositivo |
-| [`path_provider`](https://pub.dev/packages/path_provider) & [`path`](https://pub.dev/packages/path) | Gestión del almacenamiento local de fotos dentro de la app |
+| [`path_provider`](https://pub.dev/packages/path_provider) & [`path`](https://pub.dev/packages/path) | Gestión del almacenamiento local de fotos en Android e iOS |
+| [`web`](https://pub.dev/packages/web) | Descarga nativa de archivos JPEG con EXIF en navegador vía `Blob` (JS/Wasm) |
 | [`intl`](https://pub.dev/packages/intl) | Formateo de fechas y marcas de tiempo |
 
 ---

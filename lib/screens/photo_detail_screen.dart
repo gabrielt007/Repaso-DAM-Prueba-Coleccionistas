@@ -1,19 +1,50 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/saved_photo.dart';
+import '../services/photo_storage_service.dart';
 
 /// Displays a saved photo fullscreen with an EXIF metadata inspector sheet.
 class PhotoDetailScreen extends StatelessWidget {
   const PhotoDetailScreen({
     super.key,
     required this.photo,
+    required this.storageService,
     required this.onDelete,
   });
 
   final SavedPhoto photo;
+  final PhotoStorageService storageService;
   final Future<void> Function(SavedPhoto photo) onDelete;
+
+  Future<void> _exportPhoto(BuildContext context) async {
+    try {
+      final ok = await storageService.exportPhoto(photo);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? (kIsWeb
+                      ? 'Descargando ${photo.fileName} con metadata EXIF GPS...'
+                      : 'Fotografía exportada a la galería del dispositivo.')
+                : 'No se pudo exportar la fotografía.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error al exportar: $error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
 
   Future<void> _confirmDelete(BuildContext context) async {
     final confirmed = await showDialog<bool>(
@@ -195,6 +226,11 @@ class PhotoDetailScreen extends StatelessWidget {
         ),
         actions: [
           IconButton(
+            tooltip: kIsWeb ? 'Descargar JPEG' : 'Guardar en galería',
+            onPressed: () => _exportPhoto(context),
+            icon: const Icon(Icons.download_outlined),
+          ),
+          IconButton(
             tooltip: 'Ver metadata EXIF',
             onPressed: () => _showMetadataSheet(context),
             icon: const Icon(Icons.info_outline),
@@ -213,8 +249,8 @@ class PhotoDetailScreen extends StatelessWidget {
               minScale: 1,
               maxScale: 5,
               child: Center(
-                child: Image.file(
-                  photo.file,
+                child: storageService.buildPhotoImage(
+                  photo,
                   fit: BoxFit.contain,
                 ),
               ),

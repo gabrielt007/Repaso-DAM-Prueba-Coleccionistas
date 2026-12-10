@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -204,6 +204,22 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   Future<void> _handleGpsPillTap() async {
+    if (kIsWeb &&
+        (_gpsStatus == LocationAccessStatus.serviceDisabled ||
+            _gpsStatus == LocationAccessStatus.deniedForever)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Habilita el permiso de ubicación en la barra de direcciones del navegador y toca de nuevo.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      await _initGpsTracking();
+      return;
+    }
+
     if (_gpsStatus == LocationAccessStatus.serviceDisabled) {
       await widget.locationService.openLocationSettings();
       return;
@@ -400,8 +416,10 @@ class _CameraScreenState extends State<CameraScreen>
                   children: [
                     _HudIconButton(
                       icon: _flashIcon,
-                      tooltip: 'Modo de flash',
-                      onPressed: hasCamera ? _toggleFlash : null,
+                      tooltip: kIsWeb
+                          ? 'Flash no disponible en navegador'
+                          : 'Modo de flash',
+                      onPressed: (hasCamera && !kIsWeb) ? _toggleFlash : null,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -518,8 +536,8 @@ class _CameraScreenState extends State<CameraScreen>
                               ),
                             ),
                             child: widget.latestPhoto != null
-                                ? Image.file(
-                                    widget.latestPhoto!.file,
+                                ? widget.storageService.buildPhotoImage(
+                                    widget.latestPhoto!,
                                     fit: BoxFit.cover,
                                   )
                                 : const Icon(
