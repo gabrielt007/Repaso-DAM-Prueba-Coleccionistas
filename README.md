@@ -1,260 +1,382 @@
-# Fotos y GPS (`fotosygps_flutter`)
+<div align="center">
 
-![Flutter](https://img.shields.io/badge/Flutter-3.50%2B-02569B?logo=flutter&logoColor=white)
-![Dart](https://img.shields.io/badge/Dart-3.14%2B-0175C2?logo=dart&logoColor=white)
-![Platforms](https://img.shields.io/badge/Plataformas-Android%20%7C%20iOS%20%7C%20Web-3DDC84)
-![EXIF](https://img.shields.io/badge/Metadata-EXIF%202.3%20GPS-FF9800)
+# 📸 Fotos y GPS · Flutter
 
-Aplicación multiplataforma desarrollada en **Flutter** (Android, iOS y Web) que permite capturar fotografías con vista previa de efectos en tiempo real, obtener la localización GPS del dispositivo o navegador e incrustar las coordenadas, altitud, marca de tiempo y notas directamente como **metadata estándar EXIF 2.3** dentro del archivo JPEG final.
+**Fotografía móvil, filtros digitales y geolocalización en un solo proyecto.**
 
----
+![Flutter](https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white)
+![Dart](https://img.shields.io/badge/Dart-%5E3.14.0-0175C2?logo=dart&logoColor=white)
+![Version](https://img.shields.io/badge/version-1.0.0%2B1-blue)
+![EXIF](https://img.shields.io/badge/EXIF-2.3-orange)
+![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20Web-green)
 
-## Tabla de contenidos
+[Instalación](#-instalación) · [Arquitectura](#-arquitectura) · [EXIF](#-metadatos-exif) · [Pruebas](#-pruebas) · [Retos](#-retos-de-aprendizaje)
 
-- [Características principales](#características-principales)
-- [Efectos disponibles](#efectos-disponibles)
-- [Metadata EXIF 2.3 incrustada](#metadata-exif-23-incrustada)
-- [Arquitectura y estructura del proyecto](#arquitectura-y-estructura-del-proyecto)
-- [Flujo de procesamiento](#flujo-de-procesamiento)
-- [Requisitos previos](#requisitos-previos)
-- [Instalación y ejecución](#instalación-y-ejecución)
-- [Permisos nativos configurados](#permisos-nativos-configurados)
-- [Pruebas y verificación de EXIF](#pruebas-y-verificación-de-exif)
-- [Dependencias principales](#dependencias-principales)
-- [Posibles mejoras futuras](#posibles-mejoras-futuras)
+</div>
 
----
+## 🎯 Descripción
 
-## Características principales
+Aplicación educativa que integra la cámara, la ubicación del dispositivo y el procesamiento digital de imágenes mediante Flutter. Su propósito es generar fotografías JPEG que transporten información geográfica y descriptiva dentro del propio archivo, sin depender de una base de datos externa para interpretar esos datos.
 
-- **Cámara en vivo con filtros en tiempo real**: visor de cámara con aplicación instantánea de matrices de color (`ColorFilter.matrix`) y viñeta radial, control de flash (`auto`, `always`, `off`) y cambio entre cámara trasera y frontal.
-- **Importación desde galería**: permite seleccionar fotografías existentes (útil también para probar efectos y etiquetado GPS en simuladores sin cámara).
-- **Localización GPS continua y bajo demanda**:
-  - Indicador HUD sobre la cámara que muestra el estado del GPS en vivo (`latitud, longitud` y precisión estimada `±m`).
-  - Manejo de permisos denegados o GPS apagado con acceso directo a los ajustes del sistema.
-  - Respaldo automático a la última ubicación conocida si no hay señal satelital inmediata en interiores.
-- **Editor post-captura**: permite cambiar de efecto antes de guardar, refrescar la posición GPS, añadir una nota/etiqueta personalizada en la metadata EXIF y elegir si exportar además a la galería del sistema.
-- **Procesamiento en segundo plano (*Isolate*)**: la corrección de orientación EXIF, transformación de píxeles, inyección de etiquetas EXIF 2.3 y codificación JPEG se ejecutan mediante `compute(...)` para mantener la interfaz fluida.
-- **Guardado dual (Móvil y Web)**:
-  - **Android / iOS**: copia interna en el almacenamiento de la app + exportación opcional al álbum **`FotosYGps`** de la galería nativa (iOS Photos / Android MediaStore) conservando intacta la metadata EXIF.
-  - **Web**: almacenamiento de fotos en la sesión del navegador + descarga directa del archivo `FOTO_GPS_*.jpg` con toda su metadata EXIF 2.3 incrustada (compatible con JS y WebAssembly).
-- **Inspector de metadata EXIF integrado**: lee directamente las cabeceras EXIF del archivo JPEG guardado (sin necesidad de base de datos externa) y muestra coordenadas decimales y DMS (`° ' "`), altitud, precisión, fecha/hora, resolución, efecto aplicado y botón para copiar las coordenadas al portapapeles.
+El proyecto permite estudiar la interacción entre hardware, permisos del sistema operativo, programación asíncrona, servicios y almacenamiento multiplataforma.
 
----
+## ✨ Funcionalidades
 
-## Efectos disponibles
+| Módulo | Funcionalidad |
+|---|---|
+| 📷 Cámara | Captura, selección de lente y control de flash según disponibilidad. |
+| 🎨 Filtros | Nueve estilos con previsualización y procesamiento final. |
+| 📍 Ubicación | Coordenadas, altitud y precisión estimada; alternativa de última posición conocida. |
+| 📝 Editor | Importación de imágenes, modificación de efectos, actualización de ubicación y notas. |
+| 💾 Almacenamiento | Archivos locales y exportación a galería en móvil; descarga JPEG en web. |
+| 🔍 Inspector | Consulta de información EXIF y copia de coordenadas. |
 
-Cada efecto utiliza la misma matriz RGBA 4×5 tanto en la vista previa en vivo como en el renderizado final píxel a píxel del JPEG:
+### Experiencia de usuario
 
-| ID | Nombre | Descripción | Viñeta |
-| :--- | :--- | :--- | :---: |
-| `original` | **Original** | Imagen sin alteración de color | No |
-| `bw` | **B y N** | Monocromo clásico con ligero contraste | No |
-| `sepia` | **Sepia** | Tonos cálidos estilo fotografía clásica | No |
-| `vivid` | **Vívido** | Mayor saturación y realce de colores | No |
-| `warm` | **Cálido** | Balance dorado tipo luz de atardecer | No |
-| `cool` | **Frío** | Tonos azulados cinematográficos | No |
-| `dramatic` | **Dramático** | Alto contraste con sombras profundas | Sí |
-| `retro` | **Retro** | Desaturación suave cálida con oscurecimiento en bordes | Sí |
-| `invert` | **Negativo** | Inversión completa de canales RGB | No |
+1. Abrir la cámara y conceder los permisos necesarios.
+2. Elegir un efecto y capturar una imagen, o importar una existente.
+3. Revisar la fotografía, actualizar la ubicación si corresponde y añadir una nota.
+4. Guardar el JPEG y consultar sus metadatos desde la galería de la aplicación.
 
----
+> Una ubicación disponible no implica necesariamente una medición reciente: la última posición conocida puede corresponder a otro lugar o momento.
 
-## Metadata EXIF 2.3 incrustada
+## 🏗 Arquitectura
 
-Al guardar la imagen, `PhotoProcessorService` escribe etiquetas conformes al estándar **EXIF 2.3**, reconocidas por **Apple Photos**, **Google Photos**, **Vista Previa (macOS)**, **Explorador de Windows** y herramientas como `exiftool`:
+```mermaid
+flowchart TB
+    subgraph UI[Presentación]
+        H[HomeScreen] --> C[CameraScreen]
+        H --> G[GalleryScreen]
+        C --> E[PhotoEditorScreen]
+        G --> D[PhotoDetailScreen]
+    end
+    subgraph S[Servicios]
+        L[LocationService]
+        P[PhotoProcessorService]
+        A[PhotoStorageService]
+    end
+    C --> L
+    E --> L
+    E --> P
+    P -->|JPEG con EXIF| A
+    A --> M[Archivos locales y galería móvil]
+    A --> W[Memoria web y descarga]
+    G --> A
+    D --> P
+    L --> GPS[Proveedor de ubicación]
+    C --> CAM[Cámara del dispositivo]
+```
 
-| IFD | Tag Hex | Nombre EXIF | Formato / Contenido |
-| :--- | :---: | :--- | :--- |
-| **GPS** | `0x0000` | `GPSVersionID` | 4 bytes (`2.3.0.0`) |
-| **GPS** | `0x0001` | `GPSLatitudeRef` | ASCII (`N` o `S`) |
-| **GPS** | `0x0002` | `GPSLatitude` | 3 Racionales DMS (`Grados/1`, `Minutos/1`, `Segundos*10000/10000`) |
-| **GPS** | `0x0003` | `GPSLongitudeRef` | ASCII (`E` o `W`) |
-| **GPS** | `0x0004` | `GPSLongitude` | 3 Racionales DMS (`Grados/1`, `Minutos/1`, `Segundos*10000/10000`) |
-| **GPS** | `0x0005` | `GPSAltitudeRef` | Byte (`0` sobre nivel del mar, `1` bajo nivel del mar) |
-| **GPS** | `0x0006` | `GPSAltitude` | Racional (`altitud*100/100`) en metros |
-| **GPS** | `0x0007` | `GPSTimeStamp` | 3 Racionales UTC (`Hora/1`, `Minuto/1`, `Segundo/1`) |
-| **GPS** | `0x0012` | `GPSMapDatum` | ASCII (`WGS-84`) |
-| **GPS** | `0x001D` | `GPSDateStamp` | ASCII UTC (`YYYY:MM:DD`) |
-| **Image (IFD0)** | `0x010E` | `ImageDescription` | Efecto y nota segura en ASCII |
-| **Image (IFD0)** | `0x0131` | `Software` | `FotosYGps Flutter` |
-| **Image (IFD0)** | `0x0132` | `DateTime` | Fecha/hora local (`YYYY:MM:DD HH:MM:SS`) |
-| **EXIF** | `0x9003` | `DateTimeOriginal` | Fecha/hora de captura (`YYYY:MM:DD HH:MM:SS`) |
-| **EXIF** | `0x9004` | `DateTimeDigitized` | Fecha/hora de digitalización (`YYYY:MM:DD HH:MM:SS`) |
-| **EXIF** | `0x9286` | `UserComment` | JSON UTF-8 con `effectId`, `effectLabel`, `note` y `accuracyMeters` |
+El diseño separa la interfaz de la lógica de ubicación, transformación de imágenes y persistencia. La fachada de almacenamiento permite utilizar implementaciones diferentes según la plataforma.
 
----
-
-## Arquitectura y estructura del proyecto
+### Organización del código
 
 ```text
 fotosygps_flutter/
 ├── android/
-│   └── app/src/main/AndroidManifest.xml   # Permisos de cámara, GPS y almacenamiento
 ├── ios/
-│   └── Runner/Info.plist                  # Descripciones de uso de cámara, GPS y fotos
 ├── web/
-│   ├── index.html                         # Punto de entrada Web (viewport + título)
-│   └── manifest.json                      # Manifiesto PWA con tema oscuro
 ├── lib/
-│   ├── main.dart                          # Punto de entrada y tema Material 3 oscuro
+│   ├── main.dart
 │   ├── models/
-│   │   ├── gps_metadata.dart              # Modelos GpsMetadata, PhotoExifMetadata y formato DMS
-│   │   ├── photo_effect.dart              # Enum de 9 efectos + matrices ColorFilter
-│   │   └── saved_photo.dart               # Modelo multiplataforma (filePath en móvil, bytes en Web)
-│   ├── services/
-│   │   ├── location_service.dart          # Permisos, stream en vivo y captura GPS (móvil + Web)
-│   │   ├── photo_processor_service.dart   # Filtros, viñeta e inyección/lectura EXIF 2.3 en Isolate
-│   │   ├── photo_storage_service.dart     # Fachada multiplataforma con importación condicional
-│   │   └── storage/
-│   │       ├── photo_storage_io.dart      # Implementación Android/iOS (archivos locales + Gal)
-│   │       └── photo_storage_web.dart     # Implementación Web (memoria + descarga Blob JPEG)
+│   │   ├── gps_metadata.dart
+│   │   ├── photo_effect.dart
+│   │   └── saved_photo.dart
 │   ├── screens/
-│   │   ├── home_screen.dart               # Navegación principal (Cámara / Galería)
-│   │   ├── camera_screen.dart             # Cámara en vivo, HUD GPS, flash e importación
-│   │   ├── photo_editor_screen.dart       # Editor de efectos, nota EXIF y guardado
-│   │   ├── gallery_screen.dart            # Cuadrícula de fotos con insignias de GPS y efecto
-│   │   └── photo_detail_screen.dart       # Visor con zoom e inspector de metadata EXIF
+│   │   ├── home_screen.dart
+│   │   ├── camera_screen.dart
+│   │   ├── photo_editor_screen.dart
+│   │   ├── gallery_screen.dart
+│   │   └── photo_detail_screen.dart
+│   ├── services/
+│   │   ├── location_service.dart
+│   │   ├── photo_processor_service.dart
+│   │   ├── photo_storage_service.dart
+│   │   └── storage/
+│   │       ├── photo_storage_io.dart
+│   │       └── photo_storage_web.dart
 │   └── widgets/
-│       ├── effect_preview_wrapper.dart    # Contenedor reutilizable de filtro + viñeta
-│       ├── effect_selector_bar.dart       # Barra horizontal de selección de efectos
-│       └── gps_status_pill.dart           # Píldora HUD de estado y coordenadas GPS
+│       ├── effect_preview_wrapper.dart
+│       ├── effect_selector_bar.dart
+│       └── gps_status_pill.dart
 ├── test/
-│   └── widget_test.dart                   # Pruebas unitarias EXIF/filtros y de widgets
+│   └── widget_test.dart
 └── pubspec.yaml
 ```
 
----
-
-## Flujo de procesamiento
+### Flujo de procesamiento
 
 ```mermaid
-flowchart LR
-    A[Cámara / Galería] --> B[PhotoEditorScreen]
-    G[LocationService GPS] --> B
-    B --> C["PhotoProcessorService (Isolate)"]
-    C --> D["bakeOrientation + Matriz de Efecto + Viñeta"]
-    D --> E["Escritura de cabecera EXIF 2.3 GPS + JPEG"]
-    E --> F[PhotoStorageService]
-    F --> H["Almacenamiento local (Galería de la app)"]
-    F --> I["Galería del dispositivo (Álbum FotosYGps)"]
-    H --> J["PhotoDetailScreen (Lectura directa EXIF)"]
+sequenceDiagram
+    actor U as Usuario
+    participant E as Cámara / Editor
+    participant L as LocationService
+    participant P as PhotoProcessorService
+    participant S as PhotoStorageService
+    U->>E: Capturar o importar imagen
+    E->>L: Consultar ubicación
+    L-->>E: Coordenadas disponibles
+    U->>E: Elegir filtro y nota
+    E->>P: Imagen, efecto y metadatos
+    P->>P: Corregir orientación y transformar píxeles
+    P->>P: Codificar JPEG con EXIF
+    P-->>E: Bytes JPEG
+    E->>S: Guardar resultado
+    S-->>U: Archivo disponible
 ```
 
----
+En plataformas nativas, `compute()` permite delegar trabajo intensivo a otro isolate. En Flutter Web, `compute()` se ejecuta en el mismo event loop; no debe interpretarse como garantía de procesamiento en un hilo independiente.
 
-## Requisitos previos
+## 🎨 Procesamiento digital de imágenes
 
-- **Flutter SDK** `3.50.0` o superior (`Dart >= 3.14.0`).
-- **Android Studio / Android SDK** (para compilar y ejecutar en Android).
-- **Xcode + CocoaPods** en macOS (para compilar y ejecutar en iOS).
-- Dispositivo físico recomendado para probar cámara y GPS reales (en emuladores Android puedes simular ubicación desde *Extended Controls → Location* y en iOS Simulator puedes importar una foto desde la galería).
+| Identificador | Efecto |
+|---|---|
+| `original` | Sin filtro |
+| `bw` | Escala de grises |
+| `sepia` | Estética clásica |
+| `vivid` | Saturación reforzada |
+| `warm` | Temperatura cálida |
+| `cool` | Temperatura fría |
+| `dramatic` | Contraste y viñeta |
+| `retro` | Estilo vintage con viñeta |
+| `invert` | Colores negativos |
 
----
+Una matriz de color 4 × 5 transforma los canales RGBA de cada píxel. Por ejemplo, la inversión RGB puede representarse con esta matriz conceptual:
 
-## Instalación y ejecución
+```dart
+const negative = <double>[
+  -1,  0,  0, 0, 255,
+   0, -1,  0, 0, 255,
+   0,  0, -1, 0, 255,
+   0,  0,  0, 1,   0,
+];
+```
 
-1. **Clonar el repositorio**:
-   ```bash
-   git clone https://github.com/jzaldumbide/fotosygps_flutter.git
-   cd fotosygps_flutter
-   ```
+La vista previa modifica la representación visual; para que el filtro permanezca al abrir el archivo en otra aplicación, es necesario transformar los píxeles del JPEG exportado. La viñeta añade una variación espacial de luminosidad.
 
-2. **Instalar dependencias**:
-   ```bash
-   flutter pub get
-   ```
+## 📍 Geolocalización
 
-3. **Ejecutar en móvil o en navegador (Web)**:
-   ```bash
-   # Ver dispositivos disponibles (Chrome, emuladores, teléfonos)
-   flutter devices
+| Dato | Interpretación |
+|---|---|
+| Latitud | Posición norte/sur en grados. |
+| Longitud | Posición este/oeste en grados. |
+| Altitud | Elevación reportada por el proveedor, en metros. |
+| Precisión | Estimación de incertidumbre horizontal, en metros. |
+| Fecha y hora | Referencia temporal de la medición o captura. |
 
-   # Ejecutar en navegador Chrome (ambiente Web)
-   flutter run -d chrome
+La ubicación puede proceder de GNSS, redes Wi-Fi u otros mecanismos del sistema operativo. En web no se garantiza el acceso a un receptor GPS físico.
 
-   # Ejecutar en dispositivo móvil conectado
-   flutter run
-   ```
+Ejemplo didáctico con coordenadas aproximadas de Quito:
 
-4. **Compilar para lanzamiento (opcional)**:
-   ```bash
-   # Web (carpeta build/web lista para hosting HTTPS)
-   flutter build web
-   # O compilación WebAssembly:
-   flutter build web --wasm
+```text
+Latitud:   -0.1807°  =  0° 10′ 50.52″ S
+Longitud: -78.4678°  = 78° 28′  4.08″ W
+```
 
-   # Android APK
-   flutter build apk --release
+Para convertir grados decimales a DMS se toma el valor absoluto, se extrae la parte entera como grados, se multiplica la fracción por 60 para obtener minutos y se vuelve a multiplicar la fracción restante por 60 para obtener segundos. El signo determina el hemisferio.
 
-   # iOS (requiere macOS y firma en Xcode)
-   flutter build ios --release
-   ```
+## 🏷 Metadatos EXIF
 
-> **Nota sobre Web**: los navegadores permiten acceso a la webcam (`MediaDevices`) y a la API de geolocalización únicamente en contextos seguros (`http://localhost` durante desarrollo o `https://` en producción).
+EXIF permite almacenar información descriptiva dentro de un archivo fotográfico. A diferencia de una marca de agua, estos datos no necesitan aparecer dibujados sobre la imagen.
 
----
+| Grupo | Etiquetas utilizadas |
+|---|---|
+| Referencia geográfica | `GPSVersionID`, `GPSMapDatum` |
+| Coordenadas | `GPSLatitude`, `GPSLatitudeRef`, `GPSLongitude`, `GPSLongitudeRef` |
+| Elevación | `GPSAltitude`, `GPSAltitudeRef` |
+| Tiempo GPS | `GPSDateStamp`, `GPSTimeStamp` (UTC) |
+| Información fotográfica | `DateTime`, `DateTimeOriginal`, `DateTimeDigitized` |
+| Descripción | `ImageDescription`, `Software`, `UserComment` |
 
-## Permisos nativos configurados
+El comentario de usuario incluye información específica de la aplicación, como el efecto, la nota y la precisión. Ejemplo ilustrativo:
 
-### Android (`android/app/src/main/AndroidManifest.xml`)
-- `android.permission.CAMERA`
-- `android.permission.ACCESS_FINE_LOCATION`
-- `android.permission.ACCESS_COARSE_LOCATION`
-- `android.permission.WRITE_EXTERNAL_STORAGE` (`maxSdkVersion="29"`, para compatibilidad con Android 10 e inferiores; Android 11+ usa MediaStore sin requerir permiso de escritura)
+```json
+{
+  "effectId": "sepia",
+  "effectLabel": "Sepia",
+  "note": "Práctica de geolocalización",
+  "accuracyMeters": 8.5
+}
+```
 
-### iOS (`ios/Runner/Info.plist`)
-- `NSCameraUsageDescription`
-- `NSLocationWhenInUseUsageDescription`
-- `NSPhotoLibraryAddUsageDescription`
-- `NSPhotoLibraryUsageDescription`
+No todos los visores interpretan comentarios personalizados de la misma forma. Además, una ubicación añadida a una fotografía importada puede representar el lugar de edición, no el lugar original de captura.
 
-*(La cámara se inicializa con `enableAudio: false`, por lo que no solicita permiso de micrófono.)*
+## 🛠 Tecnologías y dependencias
 
----
+Versiones declaradas en `pubspec.yaml` (restricciones, no necesariamente versiones resueltas):
 
-## Pruebas y verificación de EXIF
+| Paquete | Versión | Responsabilidad |
+|---|---|---|
+| [`material_ui`](https://pub.dev/packages/material_ui) | `^1.1.0` | Dependencia de interfaz declarada |
+| [`camera`](https://pub.dev/packages/camera) | `^0.11.1` | Captura y control de cámara |
+| [`geolocator`](https://pub.dev/packages/geolocator) | `^14.0.0` | Ubicación y permisos |
+| [`image`](https://pub.dev/packages/image) | `^4.5.4` | Procesamiento y EXIF |
+| [`image_picker`](https://pub.dev/packages/image_picker) | `^1.1.2` | Selección de fotografías |
+| [`gal`](https://pub.dev/packages/gal) | `^2.3.1` | Exportación a galería |
+| [`path_provider`](https://pub.dev/packages/path_provider) | `^2.1.5` | Directorios locales |
+| [`path`](https://pub.dev/packages/path) | `^1.9.1` | Manejo de rutas |
+| [`intl`](https://pub.dev/packages/intl) | `^0.20.2` | Formato de fechas |
+| [`web`](https://pub.dev/packages/web) | `^1.1.0` | Integración con APIs del navegador |
+| `cupertino_icons` | `^1.0.8` | Iconografía |
+| `flutter_lints` | `^6.0.0` | Análisis estático (desarrollo) |
 
-### Análisis estático y suite de tests
+## 🚀 Instalación
+
+### 1. Preparar el entorno
+
+- Flutter SDK compatible con Dart `^3.14.0` (el README original indica Flutter 3.50.0 o superior).
+- Git y VS Code con extensiones Flutter/Dart, o Android Studio.
+- Android SDK para Android; Xcode en macOS para iOS.
+- Chrome para pruebas web y un teléfono físico recomendado para cámara y ubicación.
+
+```bash
+flutter --version
+flutter doctor -v
+```
+
+### 2. Clonar e instalar
+
+```bash
+git clone https://github.com/jzaldumbide/fotosygps_flutter.git
+cd fotosygps_flutter
+flutter pub get
+```
+
+### 3. Ejecutar
+
+```bash
+flutter devices
+flutter run -d chrome
+```
+
+Para un teléfono Android, activar las opciones de desarrollador y la depuración USB, conectar el dispositivo, aceptar la autorización y ejecutar:
+
+```bash
+flutter devices
+flutter run -d ID_DEL_DISPOSITIVO
+```
+
+### 4. Generar una APK
+
+```bash
+flutter build apk --release
+```
+
+Resultado habitual: `build/app/outputs/flutter-apk/app-release.apk`.
+
+Con ADB configurado y el teléfono autorizado:
+
+```bash
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+```
+
+### 5. Otras compilaciones
+
+```bash
+flutter build appbundle --release
+flutter build web
+flutter build web --wasm
+flutter build ios --release
+```
+
+La compilación iOS requiere macOS, Xcode y configuración de firma cuando corresponda. La publicación en tiendas requiere pasos adicionales de firma y distribución. WebAssembly depende de la compatibilidad del SDK, los paquetes y el navegador.
+
+## 🔐 Permisos y plataformas
+
+| Plataforma | Configuración |
+|---|---|
+| Android | `android/app/src/main/AndroidManifest.xml`: cámara, ubicación precisa/aproximada y escritura heredada según versión. |
+| iOS | `ios/Runner/Info.plist`: cámara, ubicación durante el uso, acceso y adición a fotos. |
+| Web | Autorización del navegador para cámara y ubicación en HTTPS o localhost. |
+
+En móvil, las imágenes se conservan en almacenamiento de la aplicación y pueden exportarse a la galería. En web, la galería de sesión no equivale a almacenamiento permanente: descargar el archivo antes de cerrar o recargar la página.
+
+## 🧪 Pruebas
 
 ```bash
 flutter analyze
 flutter test
 ```
 
-Las pruebas incluidas en `test/widget_test.dart` validan:
-- Escritura y lectura *round-trip* de metadata EXIF 2.3 GPS en hemisferio Sur/Oeste con altitud positiva y hemisferio Norte/Este con altitud negativa (precisión `< 0.00001°`).
-- Aplicación píxel a píxel de los 9 efectos (incluyendo blanco y negro, inversión RGB y viñeta radial en bordes).
-- Interacción de los widgets `EffectSelectorBar` y `GpsStatusPill`.
+La documentación del proyecto describe pruebas de lectura/escritura EXIF, filtros y widgets. Para una validación funcional adicional:
 
-### Verificar la metadata EXIF desde fuera de la app
+- [ ] Capturar una foto con permisos concedidos.
+- [ ] Denegar ubicación y comprobar que la interfaz informa del estado.
+- [ ] Probar cámara frontal y trasera cuando existan.
+- [ ] Importar una foto y aplicar un filtro diferente.
+- [ ] Guardar una nota y comprobar las coordenadas en el inspector.
+- [ ] Exportar el JPEG y verificar sus etiquetas con una herramienta externa.
+- [ ] Probar descarga web y comportamiento al recargar la página.
 
-Una vez guardada una fotografía en el dispositivo o extraída a tu computadora, puedes inspeccionar sus etiquetas EXIF con `exiftool`:
+### Inspección externa con ExifTool
+
+Instalar [ExifTool](https://exiftool.org/) según el sistema operativo. En macOS con Homebrew:
 
 ```bash
-exiftool -G -GPS* -DateTimeOriginal -Software -ImageDescription -UserComment FOTO_GPS_*.jpg
+brew install exiftool
 ```
 
+Consultar un archivo (sustituir el nombre por el real):
+
+```bash
+exiftool -G -GPS:all -DateTimeOriginal -Software -ImageDescription -UserComment foto.jpg
+exiftool -n -GPSLatitude -GPSLongitude -GPSAltitude foto.jpg
+```
+
+## 🧰 Solución de problemas
+
+| Síntoma | Acción sugerida |
+|---|---|
+| Error de versión Dart | Revisar `flutter --version` y la restricción del SDK. |
+| No aparece el teléfono | Revisar cable, depuración USB y `flutter devices`. |
+| Cámara no disponible | Revisar permisos, disponibilidad física y otras apps que la utilicen. |
+| Ubicación imprecisa | Probar al aire libre y revisar la antigüedad de la medición. |
+| Cámara o ubicación bloqueada en web | Usar localhost o HTTPS y revisar permisos del sitio. |
+| EXIF ausente tras compartir | Inspeccionar el JPEG original; algunas plataformas eliminan metadatos. |
+
+## 🛡 Privacidad y uso responsable
+
+Las coordenadas de una fotografía pueden revelar domicilios, rutinas y otros lugares sensibles. Solicitar consentimiento antes de fotografiar o compartir información de terceros. No publicar imágenes de prueba con ubicaciones privadas.
+
+Para eliminar exclusivamente las etiquetas GPS de una **copia** antes de compartirla:
+
+```bash
+cp foto.jpg foto_publica.jpg
+exiftool -overwrite_original -GPS:all= foto_publica.jpg
+```
+
+Revisar también notas, otros metadatos y el contenido visible de la imagen; eliminar el grupo GPS no garantiza anonimización completa.
+
+## 🎓 Retos de aprendizaje
+
+| Nivel | Reto propuesto | Evidencia |
+|---|---|---|
+| Básico | Añadir un nuevo filtro | Comparación antes/después |
+| Básico | Mostrar coordenadas decimales y DMS | Pruebas de conversión |
+| Intermedio | Advertir cuando la ubicación sea antigua o imprecisa | Prueba con permisos y señal variable |
+| Intermedio | Añadir marca de agua opcional | JPEG exportado |
+| Avanzado | Incorporar mapa y marcadores de fotografías | Demostración funcional |
+| Avanzado | Exportar una copia sin ubicación | Comparación EXIF de ambos archivos |
+
+Estas actividades son extensiones propuestas, no funcionalidades que se afirme estén implementadas.
+
+## 📚 Referencias
+
+- [Documentación de Flutter](https://docs.flutter.dev/)
+- [Documentación de Dart](https://dart.dev/guides)
+- [Paquetes Flutter y Dart](https://pub.dev/)
+- [Referencia de etiquetas EXIF](https://exiftool.org/TagNames/EXIF.html)
+
+## 👨‍💻 Autor y contribuciones
+
+Proyecto de [Juan Pablo Zaldumbide](https://github.com/jzaldumbide), orientado al aprendizaje de desarrollo de aplicaciones móviles.
+
+Para proponer mejoras, documentar el problema o cambio, incluir evidencias y abrir un issue o pull request en el repositorio. Consultar al autor sobre las condiciones de reutilización si no existe una licencia explícita.
+
 ---
 
-## Dependencias principales
+<div align="center">
 
-| Paquete | Uso principal |
-| :--- | :--- |
-| [`camera`](https://pub.dev/packages/camera) | Captura de fotos, vista previa en vivo, flash y cambio de lente |
-| [`geolocator`](https://pub.dev/packages/geolocator) | Permisos de ubicación, stream en vivo y obtención de coordenadas GPS |
-| [`image`](https://pub.dev/packages/image) | Procesamiento de píxeles en Dart puro y lectura/escritura EXIF 2.3 |
-| [`gal`](https://pub.dev/packages/gal) | Guardado en la galería del dispositivo preservando metadata EXIF |
-| [`image_picker`](https://pub.dev/packages/image_picker) | Importación de fotos existentes desde la galería del dispositivo |
-| [`path_provider`](https://pub.dev/packages/path_provider) & [`path`](https://pub.dev/packages/path) | Gestión del almacenamiento local de fotos en Android e iOS |
-| [`web`](https://pub.dev/packages/web) | Descarga nativa de archivos JPEG con EXIF en navegador vía `Blob` (JS/Wasm) |
-| [`intl`](https://pub.dev/packages/intl) | Formateo de fechas y marcas de tiempo |
+**Flutter · Cámara · Geolocalización · Procesamiento de imágenes · EXIF**
 
----
-
-## Posibles mejoras futuras
-
-- Mapa interactivo dentro de la app agrupando todas las fotos geolocalizadas por pines.
-- Geocodificación inversa para mostrar dirección/ciudad junto a las coordenadas.
-- Opción para estampar una marca de agua visual configurable con fecha y coordenadas sobre la imagen.
-- Exportación y compartición directa de la foto con su metadata intacta.
+</div>
