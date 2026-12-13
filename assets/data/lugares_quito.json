@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "attribution": "Catálogo curado para Quito Collector. Coordenadas aproximadas para fines educativos.",
+  "places": [
+    {
+      "id": "quito-plaza-grande",
+      "nombre": "Plaza Grande",
+      "zona": "Centro Histórico",
+      "categoria": "Plaza histórica",
+      "latitud": -0.2201,
+      "longitud": -78.5123,
+      "radioMetros": 100,
+      "activo": true,
+      "fuente": "curado"
+    },
+    {
+      "id": "quito-basilica-voto-nacional",
+      "nombre": "Basílica del Voto Nacional",
+      "zona": "Centro Histórico",
+      "categoria": "Iglesia",
+      "latitud": -0.2147,
+      "longitud": -78.5074,
+      "radioMetros": 100,
+      "activo": true,
+      "fuente": "curado"
+    },
+    {
+      "id": "quito-iglesia-san-francisco",
+      "nombre": "Iglesia y plaza de San Francisco",
+      "zona": "Centro Histórico",
+      "categoria": "Iglesia y plaza histórica",
+      "latitud": -0.2202,
+      "longitud": -78.5146,
+      "radioMetros": 100,
+      "activo": true,
+      "fuente": "curado"
+    },
+    {
+      "id": "quito-calle-la-ronda",
+      "nombre": "Calle La Ronda",
+      "zona": "Centro Histórico",
+      "categoria": "Calle histórica",
+      "latitud": -0.2243,
+      "longitud": -78.5135,
+      "radioMetros": 100,
+      "activo": true,
+      "fuente": "curado"
+    },
+    {
+      "id": "quito-el-panecillo",
+      "nombre": "El Panecillo",
+      "zona": "Centro Histórico",
+      "categoria": "Mirador",
+      "latitud": -0.2284,
+      "longitud": -78.5190,
+      "radioMetros": 150,
+      "activo": true,
+      "fuente": "curado"
+    },
+    {
+      "id": "quito-parque-itchimbia",
+      "nombre": "Parque Itchimbía",
+      "zona": "Centro",
+      "categoria": "Parque y mirador",
+      "latitud": -0.2217,
+      "longitud": -78.5003,
+      "radioMetros": 150,
+      "activo": true,
+      "fuente": "curado"
+    },
+    {
+      "id": "quito-parque-la-carolina",
+      "nombre": "Parque La Carolina",
+      "zona": "Norte",
+      "categoria": "Parque",
+      "latitud": -0.1806,
+      "longitud": -78.4848,
+      "radioMetros": 200,
+      "activo": true,
+      "fuente": "curado"
+    },
+    {
+      "id": "quito-jardin-botanico",
+      "nombre": "Jardín Botánico de Quito",
+      "zona": "Norte",
+      "categoria": "Jardín botánico",
+      "latitud": -0.1854,
+      "longitud": -78.4853,
+      "radioMetros": 100,
+      "activo": true,
+      "fuente": "curado"
+    },
+    {
+      "id": "quito-capilla-del-hombre",
+      "nombre": "Capilla del Hombre",
+      "zona": "Centro-norte",
+      "categoria": "Museo",
+      "latitud": -0.1858,
+      "longitud": -78.4683,
+      "radioMetros": 100,
+      "activo": true,
+      "fuente": "curado"
+    },
+    {
+      "id": "quito-mitad-del-mundo",
+      "nombre": "Ciudad Mitad del Mundo",
+      "zona": "Noroccidente",
+      "categoria": "Complejo cultural",
+      "latitud": -0.0022,
+      "longitud": -78.4558,
+      "radioMetros": 200,
+      "activo": true,
+      "fuente": "curado"
+    },
+    {
+      "id": "quito-parque-las-cuadras",
+      "nombre": "Parque Las Cuadras",
+      "zona": "Sur",
+      "categoria": "Parque",
+      "latitud": -0.3129,
+      "longitud": -78.5501,
+      "radioMetros": 150,
+      "activo": true,
+      "fuente": "curado"
+    }
+  ]
+}

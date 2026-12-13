@@ -1,0 +1,269 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fotosygps_flutter/models/lugar_quito.dart';
+import 'package:fotosygps_flutter/models/visita_registrada.dart';
+import 'package:fotosygps_flutter/services/overpass_places_service.dart';
+import 'package:fotosygps_flutter/services/places_catalog_repository.dart';
+import 'package:fotosygps_flutter/services/places_catalog_source.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('LugarQuito y VisitaRegistrada', () {
+    test('valida coordenadas y radio al deserializar un lugar', () {
+      expect(
+        () => LugarQuito.fromJson({
+          'id': 'test',
+          'nombre': 'Lugar de prueba',
+          'zona': 'Centro',
+          'categoria': 'Museo',
+          'latitud': 91,
+          'longitud': -78.5,
+          'radioMetros': 100,
+        }),
+        throwsFormatException,
+      );
+    });
+
+    test('serializa la visita y mantiene su estado', () {
+      final visit = VisitaRegistrada(
+        id: 'visit-1',
+        lugarId: 'quito-plaza-grande',
+        fecha: DateTime.utc(2026, 12, 12, 10),
+        estado: EstadoVerificacionVisita.pendienteGps,
+        fotoId: 'photo-1',
+      );
+
+      final restored = VisitaRegistrada.fromJson(visit.toJson());
+
+      expect(restored.estado, EstadoVerificacionVisita.pendienteGps);
+      expect(restored.lugarId, visit.lugarId);
+      expect(restored.fotoId, visit.fotoId);
+      expect(restored.fecha, visit.fecha);
+    });
+  });
+
+  group('PlacesCatalogRepository', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+    });
+
+    test('carga catálogo curado cuando no hay caché', () async {
+      final preferences = await SharedPreferences.getInstance();
+      final repository = PlacesCatalogRepository(
+        remoteSource: _FakeSource(() async => const []),
+        preferences: preferences,
+        assetBundle: _StringAssetBundle(_catalogJson([_place().toJson()])),
+      );
+
+      final snapshot = await repository.loadCatalog();
+
+      expect(snapshot.origin, CatalogOrigin.asset);
+      expect(snapshot.places.single.id, 'quito-test');
+      expect(snapshot.warning, isNull);
+    });
+
+    test(
+      'el asset curado contiene lugares válidos de distintas zonas',
+      () async {
+        final preferences = await SharedPreferences.getInstance();
+        final repository = PlacesCatalogRepository(
+          remoteSource: _FakeSource(() async => const []),
+          preferences: preferences,
+        );
+
+        final snapshot = await repository.loadCatalog();
+
+        expect(snapshot.places.length, greaterThanOrEqualTo(10));
+        expect(
+          snapshot.places.map((place) => place.zona).toSet(),
+          containsAll(['Centro Histórico', 'Norte', 'Sur']),
+        );
+      },
+    );
+
+    test(
+      'mantiene catálogo local y expone error recuperable si falla la red',
+      () async {
+        final preferences = await SharedPreferences.getInstance();
+        final repository = PlacesCatalogRepository(
+          remoteSource: _FakeSource(
+            () async => throw const CatalogException(
+              code: CatalogErrorCode.timeout,
+              message: 'Timeout simulado',
+            ),
+          ),
+          preferences: preferences,
+          assetBundle: _StringAssetBundle(_catalogJson([_place().toJson()])),
+        );
+
+        final snapshot = await repository.refreshCatalog();
+
+        expect(snapshot.places.single.id, 'quito-test');
+        expect(snapshot.origin, CatalogOrigin.asset);
+        expect(snapshot.warning?.code, CatalogErrorCode.timeout);
+      },
+    );
+
+    test('guarda actualización remota y la reutiliza desde caché', () async {
+      final preferences = await SharedPreferences.getInstance();
+      final repository = PlacesCatalogRepository(
+        remoteSource: _FakeSource(() async => [_place(id: 'osm:node:5')]),
+        preferences: preferences,
+        assetBundle: _StringAssetBundle(_catalogJson([_place().toJson()])),
+      );
+
+      final refreshed = await repository.refreshCatalog();
+      final loaded = await repository.loadCatalog();
+
+      expect(refreshed.origin, CatalogOrigin.remote);
+      expect(refreshed.places, hasLength(2));
+      expect(loaded.origin, CatalogOrigin.cache);
+      expect(loaded.places.map((place) => place.id), contains('osm:node:5'));
+    });
+
+    test(
+      'reporta el catálogo local mal formado en vez de devolver lista vacía',
+      () async {
+        final preferences = await SharedPreferences.getInstance();
+        final repository = PlacesCatalogRepository(
+          remoteSource: _FakeSource(() async => const []),
+          preferences: preferences,
+          assetBundle: _StringAssetBundle('{not-json'),
+        );
+
+        await expectLater(
+          repository.loadCatalog(),
+          throwsA(
+            isA<CatalogException>().having(
+              (error) => error.code,
+              'code',
+              CatalogErrorCode.invalidJson,
+            ),
+          ),
+        );
+      },
+    );
+  });
+
+  group('OverpassPlacesService', () {
+    test('convierte un elemento way usando sus coordenadas center', () async {
+      final client = MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.host, 'overpass-api.de');
+        return http.Response(
+          jsonEncode({
+            'elements': [
+              {
+                'type': 'way',
+                'id': 42,
+                'center': {'lat': -0.22, 'lon': -78.51},
+                'tags': {'name': 'Plaza de prueba', 'tourism': 'attraction'},
+              },
+            ],
+          }),
+          200,
+        );
+      });
+      final service = OverpassPlacesService(client: client);
+
+      final places = await service.fetchPlaces();
+
+      expect(places.single.id, 'osm:way:42');
+      expect(places.single.nombre, 'Plaza de prueba');
+      expect(places.single.categoria, 'Atracción');
+      expect(places.single.latitud, -0.22);
+    });
+
+    test('expone status HTTP no exitoso como error recuperable', () async {
+      final service = OverpassPlacesService(
+        client: MockClient((_) async => http.Response('unavailable', 503)),
+      );
+
+      await expectLater(
+        service.fetchPlaces(),
+        throwsA(
+          isA<CatalogException>().having(
+            (error) => error.statusCode,
+            'statusCode',
+            503,
+          ),
+        ),
+      );
+    });
+
+    test('clasifica JSON remoto inválido', () async {
+      final service = OverpassPlacesService(
+        client: MockClient((_) async => http.Response('{broken', 200)),
+      );
+
+      await expectLater(
+        service.fetchPlaces(),
+        throwsA(
+          isA<CatalogException>().having(
+            (error) => error.code,
+            'code',
+            CatalogErrorCode.invalidJson,
+          ),
+        ),
+      );
+    });
+
+    test('convierte timeout en error recuperable', () async {
+      final service = OverpassPlacesService(
+        client: MockClient((_) => Completer<http.Response>().future),
+        requestTimeout: const Duration(milliseconds: 5),
+      );
+
+      await expectLater(
+        service.fetchPlaces(),
+        throwsA(
+          isA<CatalogException>().having(
+            (error) => error.code,
+            'code',
+            CatalogErrorCode.timeout,
+          ),
+        ),
+      );
+    });
+  });
+}
+
+LugarQuito _place({String id = 'quito-test'}) => LugarQuito(
+  id: id,
+  nombre: 'Lugar de prueba',
+  zona: 'Centro',
+  categoria: 'Museo',
+  latitud: -0.22,
+  longitud: -78.51,
+  radioMetros: 100,
+);
+
+String _catalogJson(List<Map<String, Object?>> places) =>
+    jsonEncode({'version': 1, 'places': places});
+
+class _FakeSource implements PlacesCatalogSource {
+  _FakeSource(this.onFetch);
+
+  final Future<List<LugarQuito>> Function() onFetch;
+
+  @override
+  Future<List<LugarQuito>> fetchPlaces() => onFetch();
+}
+
+class _StringAssetBundle extends CachingAssetBundle {
+  _StringAssetBundle(this.content);
+
+  final String content;
+
+  @override
+  Future<ByteData> load(String key) async {
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode(content)));
+  }
+}
