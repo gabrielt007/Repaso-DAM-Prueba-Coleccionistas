@@ -129,6 +129,36 @@ void main() {
     });
 
     test(
+      'actualiza los campos de lugares ya existentes al refrescar',
+      () async {
+        final preferences = await SharedPreferences.getInstance();
+        final repository = PlacesCatalogRepository(
+          remoteSource: _FakeSource(
+            () async => [
+              LugarQuito(
+                id: 'quito-test',
+                nombre: 'Nombre actualizado',
+                zona: 'Norte',
+                categoria: 'Mirador',
+                latitud: -0.21,
+                longitud: -78.5,
+                radioMetros: 80,
+              ),
+            ],
+          ),
+          preferences: preferences,
+          assetBundle: _StringAssetBundle(_catalogJson([_place().toJson()])),
+        );
+
+        final snapshot = await repository.refreshCatalog();
+
+        expect(snapshot.places, hasLength(1));
+        expect(snapshot.places.single.nombre, 'Nombre actualizado');
+        expect(snapshot.places.single.zona, 'Norte');
+      },
+    );
+
+    test(
       'reporta el catálogo local mal formado en vez de devolver lista vacía',
       () async {
         final preferences = await SharedPreferences.getInstance();

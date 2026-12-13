@@ -231,7 +231,7 @@ class PlacesCatalogRepository {
       byId[place.id] = place;
     }
     for (final place in remote) {
-      byId.putIfAbsent(place.id, () => place);
+      byId[place.id] = place;
     }
     return List.unmodifiable(byId.values);
   }

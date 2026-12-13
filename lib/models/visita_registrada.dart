@@ -3,6 +3,7 @@ enum EstadoVerificacionVisita {
   fueraDeRango,
   pendienteGps,
   pendientePrecision,
+  pendienteAntiguedad,
 }
 
 class VisitaRegistrada {
@@ -14,6 +15,8 @@ class VisitaRegistrada {
     this.latitud,
     this.longitud,
     this.precisionMetros,
+    this.gpsTimestampUtc,
+    this.distanciaMetros,
     this.fotoId,
   });
 
@@ -24,6 +27,8 @@ class VisitaRegistrada {
   final double? latitud;
   final double? longitud;
   final double? precisionMetros;
+  final DateTime? gpsTimestampUtc;
+  final double? distanciaMetros;
   final String? fotoId;
 
   factory VisitaRegistrada.fromJson(Map<String, dynamic> json) {
@@ -61,6 +66,19 @@ class VisitaRegistrada {
     final latitud = _optionalNumber(json, 'latitud');
     final longitud = _optionalNumber(json, 'longitud');
     final precisionMetros = _optionalNumber(json, 'precisionMetros');
+    final distanciaMetros = _optionalNumber(json, 'distanciaMetros');
+    final gpsTimestampValue = json['gpsTimestampUtc'];
+    if (gpsTimestampValue != null && gpsTimestampValue is! String) {
+      throw const FormatException(
+        'La fecha de lectura GPS debe ser texto ISO-8601.',
+      );
+    }
+    final gpsTimestampUtc = gpsTimestampValue == null
+        ? null
+        : DateTime.tryParse(gpsTimestampValue as String);
+    if (gpsTimestampValue != null && gpsTimestampUtc == null) {
+      throw const FormatException('La fecha de lectura GPS no es válida.');
+    }
     if ((latitud == null) != (longitud == null)) {
       throw const FormatException(
         'La visita debe incluir latitud y longitud juntas.',
@@ -79,6 +97,9 @@ class VisitaRegistrada {
     if (precisionMetros != null && precisionMetros < 0) {
       throw const FormatException('La precisión no puede ser negativa.');
     }
+    if (distanciaMetros != null && distanciaMetros < 0) {
+      throw const FormatException('La distancia no puede ser negativa.');
+    }
 
     return VisitaRegistrada(
       id: _requiredString(json, 'id'),
@@ -88,6 +109,8 @@ class VisitaRegistrada {
       latitud: latitud,
       longitud: longitud,
       precisionMetros: precisionMetros,
+      gpsTimestampUtc: gpsTimestampUtc?.toUtc(),
+      distanciaMetros: distanciaMetros,
       fotoId: fotoId as String?,
     );
   }
@@ -100,6 +123,9 @@ class VisitaRegistrada {
     if (latitud != null) 'latitud': latitud,
     if (longitud != null) 'longitud': longitud,
     if (precisionMetros != null) 'precisionMetros': precisionMetros,
+    if (gpsTimestampUtc != null)
+      'gpsTimestampUtc': gpsTimestampUtc!.toUtc().toIso8601String(),
+    if (distanciaMetros != null) 'distanciaMetros': distanciaMetros,
     if (fotoId != null) 'fotoId': fotoId,
   };
 

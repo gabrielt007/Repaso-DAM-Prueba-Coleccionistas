@@ -6,14 +6,22 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/gps_metadata.dart';
+import '../models/lugar_quito.dart';
 import '../models/photo_effect.dart';
 import '../models/saved_photo.dart';
+import '../models/visita_registrada.dart';
+import '../providers/collection_provider.dart';
+import '../providers/places_catalog_provider.dart';
 import '../services/location_service.dart';
 import '../services/photo_processor_service.dart';
 import '../services/photo_storage_service.dart';
+import '../services/visits_repository.dart';
 import '../widgets/effect_preview_wrapper.dart';
 import '../widgets/effect_selector_bar.dart';
 import '../widgets/gps_status_pill.dart';
+
+import 'package:provider/provider.dart';
+
 import 'photo_editor_screen.dart';
 
 /// Live camera screen with real-time filter preview, continuous GPS HUD,
@@ -267,9 +275,7 @@ class _CameraScreenState extends State<CameraScreen>
 
   Future<void> _capturePhoto() async {
     final controller = _controller;
-    if (controller == null ||
-        !controller.value.isInitialized ||
-        _isCapturing) {
+    if (controller == null || !controller.value.isInitialized || _isCapturing) {
       return;
     }
 
@@ -351,6 +357,109 @@ class _CameraScreenState extends State<CameraScreen>
 
     if (saved != null && mounted) {
       widget.onPhotoSaved(saved);
+      try {
+        final collection = context.read<CollectionProvider>();
+        final gps = saved.exif.gps;
+        final VisitaRegistrada? visit;
+        if (gps == null) {
+          final catalog = context.read<PlacesCatalogProvider>();
+          var places = catalog.activePlaces;
+          if (places.isEmpty) {
+            await catalog.load();
+            places = catalog.activePlaces;
+          }
+          if (!mounted) return;
+          if (places.isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'La foto se guardó, pero no hay lugares activos para asociar la visita.',
+                ),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+            return;
+          }
+          final selectedPlace = await _selectPlaceWithoutGps(places);
+          if (!mounted || selectedPlace == null) return;
+          visit = await collection.registerVisit(
+            place: selectedPlace,
+            capturedAt: capturedAt,
+            gps: null,
+            photo: saved,
+          );
+        } else {
+          visit = await collection.registerNearestVisit(
+            capturedAt: capturedAt,
+            gps: gps,
+            photo: saved,
+          );
+        }
+        if (!mounted || visit == null) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _visitMessage(visit, collection.placeName(visit.lugarId)),
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } on VisitsRepositoryException catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('La foto se guardó, pero ${error.message}'),
+            backgroundColor: Theme.of(context).colorScheme.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<LugarQuito?> _selectPlaceWithoutGps(List<LugarQuito> places) {
+    return showDialog<LugarQuito>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('¿Qué lugar visitaste?'),
+        content: SizedBox(
+          width: 360,
+          height: 320,
+          child: ListView.builder(
+            itemCount: places.length,
+            itemBuilder: (context, index) {
+              final place = places[index];
+              return ListTile(
+                title: Text(place.nombre),
+                subtitle: Text('${place.zona} · ${place.categoria}'),
+                onTap: () => Navigator.of(dialogContext).pop(place),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _visitMessage(VisitaRegistrada visit, String placeName) {
+    switch (visit.estado) {
+      case EstadoVerificacionVisita.coleccionado:
+        return 'Coleccionaste $placeName.';
+      case EstadoVerificacionVisita.fueraDeRango:
+        return 'Estás a aproximadamente '
+            '${visit.distanciaMetros?.round() ?? '?'} m de $placeName.';
+      case EstadoVerificacionVisita.pendienteGps:
+        return 'Visita de $placeName pendiente: falta GPS.';
+      case EstadoVerificacionVisita.pendientePrecision:
+        return 'Visita de $placeName pendiente: precisión GPS insuficiente.';
+      case EstadoVerificacionVisita.pendienteAntiguedad:
+        return 'Visita de $placeName pendiente: lectura GPS antigua.';
     }
   }
 
