@@ -113,8 +113,18 @@ void main() {
 
     test('guarda actualización remota y la reutiliza desde caché', () async {
       final preferences = await SharedPreferences.getInstance();
+      final remotePlace = LugarQuito(
+        id: 'osm:node:5',
+        nombre: 'Mirador distinto',
+        zona: 'Norte',
+        categoria: 'Mirador',
+        latitud: -0.1806,
+        longitud: -78.4848,
+        radioMetros: 100,
+        fuente: 'OpenStreetMap',
+      );
       final repository = PlacesCatalogRepository(
-        remoteSource: _FakeSource(() async => [_place(id: 'osm:node:5')]),
+        remoteSource: _FakeSource(() async => [remotePlace]),
         preferences: preferences,
         assetBundle: _StringAssetBundle(_catalogJson([_place()])),
       );
@@ -267,7 +277,7 @@ void main() {
                   'tags': {
                     'name': 'Parque de prueba',
                     'leisure': 'park',
-                    'addr:suburb': 'Iñaquito',
+                    'addr:suburb': 'La Carolina',
                   },
                 },
               ],
@@ -279,7 +289,7 @@ void main() {
 
         final places = await service.fetchPlaces();
 
-        expect(places.single.zona, 'Iñaquito');
+        expect(places.single.zona, 'La Carolina');
       },
     );
 
@@ -347,8 +357,10 @@ LugarQuito _place({String id = 'quito-test'}) => LugarQuito(
   radioMetros: 100,
 );
 
-String _catalogJson(List<LugarQuito> places) =>
-    jsonEncode({'version': 1, 'places': places.map((p) => p.toJson()).toList()});
+String _catalogJson(List<LugarQuito> places) => jsonEncode({
+  'version': 1,
+  'places': places.map((p) => p.toJson()).toList(),
+});
 
 class _FakeSource implements PlacesCatalogSource {
   _FakeSource(this.onFetch);
