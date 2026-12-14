@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/gps_metadata.dart';
 import '../models/lugar_quito.dart';
 import 'places_catalog_source.dart';
+import 'visit_verification_service.dart';
 
 enum CatalogOrigin { asset, cache, remote }
 
@@ -62,7 +64,8 @@ class PlacesCatalogRepository {
       if (remotePlaces.isEmpty) {
         throw const CatalogException(
           code: CatalogErrorCode.noResults,
-          message: 'La fuente remota no encontró lugares; se conserva el catálogo local.',
+          message:
+              'La fuente remota no encontró lugares; se conserva el catálogo local.',
         );
       }
 
@@ -226,13 +229,69 @@ class PlacesCatalogRepository {
   }
 
   List<LugarQuito> _mergeById(List<LugarQuito> base, List<LugarQuito> remote) {
-    final byId = <String, LugarQuito>{};
-    for (final place in base) {
-      byId[place.id] = place;
-    }
+    final merged = List<LugarQuito>.from(base);
+    final indexById = <String, int>{
+      for (var i = 0; i < merged.length; i++) merged[i].id: i,
+    };
+
     for (final place in remote) {
-      byId[place.id] = place;
+      final existingIndex = indexById[place.id];
+      if (existingIndex != null) {
+        merged[existingIndex] = place;
+        continue;
+      }
+
+      final duplicateIndex = _findNearDuplicateIndex(merged, place);
+      if (duplicateIndex != null) {
+        final current = merged[duplicateIndex];
+        merged[duplicateIndex] = LugarQuito(
+          id: current.id,
+          nombre: current.nombre,
+          zona: current.zona,
+          categoria: current.categoria,
+          latitud: current.latitud,
+          longitud: current.longitud,
+          radioMetros: current.radioMetros,
+          activo: current.activo,
+          fuente: current.fuente,
+          descripcion: current.descripcion ?? place.descripcion,
+        );
+        continue;
+      }
+
+      indexById[place.id] = merged.length;
+      merged.add(place);
     }
-    return List.unmodifiable(byId.values);
+    return List.unmodifiable(merged);
+  }
+
+  int? _findNearDuplicateIndex(List<LugarQuito> candidates, LugarQuito incoming) {
+    const verifier = VisitVerificationService();
+    final incomingName = _normalizeName(incoming.nombre);
+    final incomingGps = GpsMetadata(
+      latitude: incoming.latitud,
+      longitude: incoming.longitud,
+    );
+
+    for (var i = 0; i < candidates.length; i++) {
+      final candidate = candidates[i];
+      if (_normalizeName(candidate.nombre) != incomingName) continue;
+      final distance = verifier.distanceToPlace(
+        place: candidate,
+        gps: incomingGps,
+      );
+      if (distance <= 120.0) {
+        return i;
+      }
+    }
+    return null;
+  }
+
+  String _normalizeName(String value) {
+    return value
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9áéíóúüñ\s]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
   }
 }

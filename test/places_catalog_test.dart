@@ -59,7 +59,7 @@ void main() {
       final repository = PlacesCatalogRepository(
         remoteSource: _FakeSource(() async => const []),
         preferences: preferences,
-        assetBundle: _StringAssetBundle(_catalogJson([_place().toJson()])),
+        assetBundle: _StringAssetBundle(_catalogJson([_place()])),
       );
 
       final snapshot = await repository.loadCatalog();
@@ -100,7 +100,7 @@ void main() {
             ),
           ),
           preferences: preferences,
-          assetBundle: _StringAssetBundle(_catalogJson([_place().toJson()])),
+          assetBundle: _StringAssetBundle(_catalogJson([_place()])),
         );
 
         final snapshot = await repository.refreshCatalog();
@@ -116,7 +116,7 @@ void main() {
       final repository = PlacesCatalogRepository(
         remoteSource: _FakeSource(() async => [_place(id: 'osm:node:5')]),
         preferences: preferences,
-        assetBundle: _StringAssetBundle(_catalogJson([_place().toJson()])),
+        assetBundle: _StringAssetBundle(_catalogJson([_place()])),
       );
 
       final refreshed = await repository.refreshCatalog();
@@ -147,7 +147,7 @@ void main() {
             ],
           ),
           preferences: preferences,
-          assetBundle: _StringAssetBundle(_catalogJson([_place().toJson()])),
+          assetBundle: _StringAssetBundle(_catalogJson([_place()])),
         );
 
         final snapshot = await repository.refreshCatalog();
@@ -155,6 +155,43 @@ void main() {
         expect(snapshot.places, hasLength(1));
         expect(snapshot.places.single.nombre, 'Nombre actualizado');
         expect(snapshot.places.single.zona, 'Norte');
+      },
+    );
+
+    test(
+      'evita duplicar lugares cercanos con el mismo nombre al refrescar',
+      () async {
+        final preferences = await SharedPreferences.getInstance();
+        final basePlace = LugarQuito(
+          id: 'quito-plaza-grande',
+          nombre: 'Plaza Grande',
+          zona: 'Centro Histórico',
+          categoria: 'Plaza histórica',
+          latitud: -0.2201,
+          longitud: -78.5123,
+          radioMetros: 100,
+        );
+        final duplicateOsm = LugarQuito(
+          id: 'osm:node:999',
+          nombre: 'plaza grande',
+          zona: 'Centro Histórico',
+          categoria: 'Atracción',
+          latitud: -0.22015,
+          longitud: -78.51235,
+          radioMetros: 100,
+          fuente: 'OpenStreetMap',
+        );
+        final repository = PlacesCatalogRepository(
+          remoteSource: _FakeSource(() async => [duplicateOsm]),
+          preferences: preferences,
+          assetBundle: _StringAssetBundle(_catalogJson([basePlace])),
+        );
+
+        final snapshot = await repository.refreshCatalog();
+
+        expect(snapshot.places, hasLength(1));
+        expect(snapshot.places.single.id, 'quito-plaza-grande');
+        expect(snapshot.places.single.zona, 'Centro Histórico');
       },
     );
 
@@ -183,33 +220,68 @@ void main() {
   });
 
   group('OverpassPlacesService', () {
-    test('convierte un elemento way usando sus coordenadas center', () async {
-      final client = MockClient((request) async {
-        expect(request.method, 'POST');
-        expect(request.url.host, 'overpass-api.de');
-        return http.Response(
-          jsonEncode({
-            'elements': [
-              {
-                'type': 'way',
-                'id': 42,
-                'center': {'lat': -0.22, 'lon': -78.51},
-                'tags': {'name': 'Plaza de prueba', 'tourism': 'attraction'},
-              },
-            ],
-          }),
-          200,
-        );
-      });
-      final service = OverpassPlacesService(client: client);
+    test(
+      'convierte un elemento way usando sus coordenadas center y asigna zona',
+      () async {
+        final client = MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.host, 'overpass-api.de');
+          return http.Response(
+            jsonEncode({
+              'elements': [
+                {
+                  'type': 'way',
+                  'id': 42,
+                  'center': {'lat': -0.2201, 'lon': -78.5123},
+                  'tags': {'name': 'Plaza de prueba', 'tourism': 'attraction'},
+                },
+              ],
+            }),
+            200,
+          );
+        });
+        final service = OverpassPlacesService(client: client);
 
-      final places = await service.fetchPlaces();
+        final places = await service.fetchPlaces();
 
-      expect(places.single.id, 'osm:way:42');
-      expect(places.single.nombre, 'Plaza de prueba');
-      expect(places.single.categoria, 'Atracción');
-      expect(places.single.latitud, -0.22);
-    });
+        expect(places.single.id, 'osm:way:42');
+        expect(places.single.nombre, 'Plaza de prueba');
+        expect(places.single.categoria, 'Atracción');
+        expect(places.single.zona, 'Centro Histórico');
+        expect(places.single.latitud, -0.2201);
+      },
+    );
+
+    test(
+      'prioriza etiqueta de zona de OSM cuando está disponible',
+      () async {
+        final client = MockClient((_) async {
+          return http.Response(
+            jsonEncode({
+              'elements': [
+                {
+                  'type': 'node',
+                  'id': 77,
+                  'lat': -0.1806,
+                  'lon': -78.4848,
+                  'tags': {
+                    'name': 'Parque de prueba',
+                    'leisure': 'park',
+                    'addr:suburb': 'Iñaquito',
+                  },
+                },
+              ],
+            }),
+            200,
+          );
+        });
+        final service = OverpassPlacesService(client: client);
+
+        final places = await service.fetchPlaces();
+
+        expect(places.single.zona, 'Iñaquito');
+      },
+    );
 
     test('expone status HTTP no exitoso como error recuperable', () async {
       final service = OverpassPlacesService(
@@ -275,8 +347,8 @@ LugarQuito _place({String id = 'quito-test'}) => LugarQuito(
   radioMetros: 100,
 );
 
-String _catalogJson(List<Map<String, Object?>> places) =>
-    jsonEncode({'version': 1, 'places': places});
+String _catalogJson(List<LugarQuito> places) =>
+    jsonEncode({'version': 1, 'places': places.map((p) => p.toJson()).toList()});
 
 class _FakeSource implements PlacesCatalogSource {
   _FakeSource(this.onFetch);

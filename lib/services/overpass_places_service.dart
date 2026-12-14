@@ -91,7 +91,8 @@ class OverpassPlacesService implements PlacesCatalogSource {
     if (places.isEmpty && elements.isNotEmpty && invalidElements > 0) {
       throw const CatalogException(
         code: CatalogErrorCode.invalidData,
-        message: 'Overpass devolvió elementos, pero ninguno tenía nombre y coordenadas válidos.',
+        message:
+            'Overpass devolvió elementos, pero ninguno tenía nombre y coordenadas válidos.',
       );
     }
     return places;
@@ -115,13 +116,16 @@ class OverpassPlacesService implements PlacesCatalogSource {
     final longitude = element['lon'] ?? center['lon'];
     if (latitude is! num || longitude is! num) return null;
 
+    final latDouble = latitude.toDouble();
+    final lonDouble = longitude.toDouble();
+
     final place = LugarQuito(
       id: 'osm:$type:$id',
       nombre: name.trim(),
-      zona: 'Quito (zona por asignar)',
+      zona: _resolveZone(tags, latDouble, lonDouble),
       categoria: _categoryFor(tags),
-      latitud: latitude.toDouble(),
-      longitud: longitude.toDouble(),
+      latitud: latDouble,
+      longitud: lonDouble,
       radioMetros: 100,
       fuente: 'OpenStreetMap',
     );
@@ -131,6 +135,41 @@ class OverpassPlacesService implements PlacesCatalogSource {
       return null;
     }
     return place;
+  }
+
+  String _resolveZone(Map<String, dynamic> tags, double lat, double lon) {
+    for (final key in const [
+      'addr:district',
+      'addr:suburb',
+      'addr:neighbourhood',
+      'is_in:district',
+      'is_in:suburb',
+    ]) {
+      final raw = tags[key];
+      if (raw is String && raw.trim().isNotEmpty) {
+        return raw.trim();
+      }
+    }
+
+    if (lat >= -0.04 && lat <= 0.02 && lon >= -78.52 && lon <= -78.42) {
+      return 'Noroccidente';
+    }
+    if (lat >= -0.232 && lat <= -0.210 && lon >= -78.525 && lon <= -78.504) {
+      return 'Centro Histórico';
+    }
+    if (lat >= -0.232 && lat <= -0.205 && lon > -78.504 && lon <= -78.485) {
+      return 'Centro';
+    }
+    if (lat > -0.210 && lat < -0.04 && lon >= -78.53 && lon <= -78.455) {
+      return lon > -78.475 ? 'Centro-norte' : 'Norte';
+    }
+    if (lat < -0.232 && lat >= -0.36 && lon >= -78.58 && lon <= -78.47) {
+      return 'Sur';
+    }
+    if (lon > -78.455 && lon <= -78.35 && lat >= -0.36 && lat <= 0.02) {
+      return 'Valle / Este';
+    }
+    return 'Quito';
   }
 
   String _categoryFor(Map<String, dynamic> tags) {
