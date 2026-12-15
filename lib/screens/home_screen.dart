@@ -5,9 +5,10 @@ import '../services/location_service.dart';
 import '../services/photo_processor_service.dart';
 import '../services/photo_storage_service.dart';
 import 'camera_screen.dart';
+import 'collection_screen.dart';
 import 'gallery_screen.dart';
 
-/// Main application shell switching between live Camera and EXIF GPS Gallery.
+/// Main application shell switching between live Camera, EXIF GPS Gallery, and Collection.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -55,9 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await widget.storageService.deletePhoto(photo);
     if (!mounted) return;
     setState(() {
-      _photos = _photos
-          .where((item) => item.id != photo.id)
-          .toList();
+      _photos = _photos.where((item) => item.id != photo.id).toList();
     });
   }
 
@@ -81,6 +80,9 @@ class _HomeScreenState extends State<HomeScreen> {
             storageService: widget.storageService,
             onRefresh: _loadPhotos,
             onDeletePhoto: _handleDeletePhoto,
+            onGoToCamera: () => setState(() => _selectedIndex = 0),
+          ),
+          CollectionScreen(
             onGoToCamera: () => setState(() => _selectedIndex = 0),
           ),
         ],
@@ -111,6 +113,11 @@ class _HomeScreenState extends State<HomeScreen> {
               child: const Icon(Icons.photo_library),
             ),
             label: 'Galería',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.emoji_events_outlined),
+            selectedIcon: Icon(Icons.emoji_events),
+            label: 'Colección',
           ),
         ],
       ),
