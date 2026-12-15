@@ -1,132 +1,121 @@
 # Quito Collector
 
-## Alcance implementado
+Aplicación Flutter basada en `fotosygps_flutter` para tomar y guardar fotos con GPS y registrar lugares visitados de Quito. El estado actual incluye cámara, galería y una pantalla de colección; la disponibilidad de funciones no implica que la presentación final ni la validación en dispositivos físicos estén cerradas.
 
-Quito Collector extiende `fotosygps_flutter`: la aplicación ya tiene un catálogo de lugares, estado compartido con Provider, persistencia local de visitas y verificación de una visita usando la lectura GPS asociada a una foto guardada.
+## Funcionalidad implementada
 
-La integración todavía no incluye una pantalla de colección/progreso. `HomeScreen` continúa mostrando Cámara y Galería; los providers exponen el estado para que las pantallas del Bloque B puedan consumirlo. La fuente Overpass tampoco clasifica las zonas de Quito: los lugares que obtiene usan `Quito (zona por asignar)`.
-
-### Dependencias relevantes
-
-Las dependencias necesarias ya están declaradas en `pubspec.yaml`:
-
-- `provider`: `MultiProvider`, providers y estado reactivo con `ChangeNotifier`.
-- `http`: cliente HTTP usado por la fuente Overpass.
-- `shared_preferences`: caché del catálogo y persistencia de visitas, con claves independientes.
-- `geolocator`: permisos y lecturas GPS de la cámara.
-
-No se agregó una dependencia para esta etapa de documentación.
+- Catálogo curado inicial de 11 lugares de Quito en `assets/data/lugares_quito.json`.
+- Consulta de lugares de interés a Overpass/OpenStreetMap, con clasificación de categoría y zona cuando hay datos disponibles.
+- Caché local del catálogo y uso del asset como respaldo cuando la caché o la actualización remota no están disponibles.
+- Modelos validados para lugares y visitas; estado compartido con `Provider`.
+- Registro local de visitas en una clave de preferencias separada de la persistencia de fotos.
+- Verificación de visitas a partir de la lectura GPS asociada a la captura, con estados para visitas válidas, fuera de rango y pendientes.
+- Progreso de lugares únicos activos, total y por zona.
+- Navegación principal entre Cámara, Galería y Colección.
 
 ## Arquitectura y flujo de datos
 
 ### Catálogo
 
-1. `assets/data/lugares_quito.json` contiene el catálogo curado incluido con la aplicación. El documento usa una versión de formato y una lista `places`.
-2. `LugarQuito` representa cada lugar (`id`, nombre, zona, categoría, coordenadas, radio, estado activo y fuente). Su parseo valida campos requeridos, coordenadas y radio.
-3. `PlacesCatalogSource` define el contrato de consulta remota y el tipo de error recuperable (`CatalogException`).
-4. `OverpassPlacesService` implementa ese contrato con una consulta HTTP a Overpass para lugares de interés dentro de un área de Quito. Convierte elementos con nombre y coordenadas a `LugarQuito`; los IDs se identifican con `osm:` y su zona queda como `Quito (zona por asignar)`.
-5. `PlacesCatalogRepository` coordina persistencia y fuentes. Lee primero la caché; si no está disponible o es inválida, carga el asset curado. Al refrescar, conserva el respaldo local, consulta la fuente remota, combina por ID y guarda el resultado en caché. Los registros remotos sustituyen campos del mismo ID; los IDs remotos nuevos se agregan.
-6. `PlacesCatalogProvider` expone `places`, `activePlaces`, `origin`, `updatedAt`, `error`, `isLoading` e `isRefreshing`. Su `load()` muestra primero el resultado local y luego inicia una actualización remota en segundo plano. También ofrece `refresh()` y `nearestActivePlace(gps)`.
+1. `assets/data/lugares_quito.json` aporta el catálogo inicial versionado. Incluye nombres, zonas, categorías, coordenadas aproximadas, radios, estado y fuente.
+2. `LugarQuito` (`lib/models/lugar_quito.dart`) valida campos requeridos, coordenadas y radio.
+3. `PlacesCatalogSource` (`lib/services/places_catalog_source.dart`) define la fuente remota y los errores de catálogo.
+4. `OverpassPlacesService` (`lib/services/overpass_places_service.dart`) consulta Overpass para nodos, vías y relaciones de interés dentro de un área acotada de Quito. Rechaza respuestas HTTP/JSON inválidas y convierte los elementos con nombre y coordenadas válidos a `LugarQuito`. La zona se obtiene de etiquetas de OpenStreetMap o de reglas geográficas; si no se puede clasificar, usa `Quito`.
+5. `PlacesCatalogRepository` (`lib/services/places_catalog_repository.dart`) intenta cargar primero la caché `quito_collector.catalog.v1`; cuando no hay caché utilizable, carga el asset. Al refrescar, combina los datos remotos con el respaldo local:
+   - Un ID coincidente se actualiza con el registro remoto.
+   - Para IDs diferentes, considera duplicado un lugar si el nombre normalizado coincide y está a 120 m o menos; conserva el registro existente y completa su descripción si le faltaba.
+   - Agrega lugares remotos que no coinciden por ID ni por esa regla de proximidad.
+   - Guarda el resultado y la fecha UTC en la caché.
+6. `PlacesCatalogProvider` expone lugares, lugares activos, origen, fecha, estados de carga/refresco y errores o advertencias. `load()` muestra el catálogo disponible e inicia el refresco; también existe `refresh()` manual.
 
-El estado `error` puede contener una advertencia junto con un catálogo local utilizable; por ejemplo, si falla Overpass pero el respaldo local está disponible.
+Si falla la actualización remota, se conserva el catálogo local disponible y se informa la advertencia. Los fallos al leer un asset inválido se propagan como error de catálogo, no como una lista vacía.
 
-### Visitas y estado compartido
+### Visitas y persistencia
 
-`main.dart` obtiene `SharedPreferences`, crea el cliente HTTP y conecta las dependencias con `MultiProvider`:
+`main.dart` crea `SharedPreferences`, el cliente HTTP y conecta los providers con `MultiProvider`:
 
-- `PlacesCatalogProvider` recibe un `PlacesCatalogRepository` y comienza la carga del catálogo.
-- `CollectionProvider` recibe un `VisitsRepository` y sincroniza los lugares del catálogo mediante `ChangeNotifierProxyProvider`.
-- `VisitsRepository` serializa y restaura `VisitaRegistrada` desde la clave local `quito_collector.visits.v1`.
-- `VisitaRegistrada` guarda identificador, lugar, fecha, estado de verificación, coordenadas y precisión GPS disponibles, fecha de la lectura GPS, distancia calculada y `fotoId`.
+- `PlacesCatalogProvider` administra catálogo y actualización.
+- `CollectionProvider` administra visitas y recibe los cambios del catálogo mediante `ChangeNotifierProxyProvider`.
+- `VisitsRepository` serializa y restaura visitas versionadas usando la clave `quito_collector.visits.v1`.
+- `VisitaRegistrada` contiene el lugar, fecha, estado, datos disponibles de GPS, distancia y una referencia opcional `fotoId`.
+- `PhotoStorageService` sigue a cargo de los archivos y exportaciones de fotos; borrar o exportar una foto no es el mecanismo de persistencia del historial de visitas.
 
-Al volver del editor con una foto guardada, `camera_screen.dart` utiliza el GPS de `saved.exif.gps`. Con GPS, `CollectionProvider.registerNearestVisit()` busca el lugar activo más cercano y registra la visita. Sin GPS, la cámara permite escoger el lugar y registra la visita como pendiente de GPS. Si no hay lugares activos no crea una visita asociada.
+Al finalizar el flujo de captura/edición, la cámara registra la visita con el GPS guardado en la foto. Si no hay GPS, permite asociar un lugar desde la cámara, dejando la visita pendiente de ubicación. Si no hay un lugar activo al cual asociarla, no se crea una visita de lugar. La cámara mantiene local su ciclo de vida de `CameraController` y su stream GPS; consulta el provider puntualmente para registrar la visita.
 
-La cámara conserva su propio ciclo de vida de `CameraController` y de la suscripción GPS. Solo lee Provider de forma puntual al guardar la foto; no envuelve el árbol completo de cámara en un `Consumer`.
+`SharedPreferences` es persistencia local sencilla; no es una base de datos cifrada.
 
-## Regla de colección y progreso
+## Regla de validación y cálculo de progreso
 
-`VisitVerificationService` calcula la distancia entre la ubicación GPS y el lugar con la fórmula de Haversine. Para que una visita cuente como colección válida, se deben cumplir las tres condiciones:
+`VisitVerificationService` calcula la distancia con Haversine. Para que el estado sea `coleccionado`, deben cumplirse todas estas condiciones:
 
-- **Distancia:** hasta `min(lugar.radioMetros, 100 m)`, inclusive.
-- **Precisión:** lectura disponible y `<= 30 m`.
-- **Antigüedad:** la lectura tiene marca temporal y su diferencia respecto a la captura es `>= 0` y `< 30 s`.
+- Distancia menor o igual a `min(lugar.radioMetros, 100 m)`.
+- Precisión GPS disponible, válida y menor o igual a `30 m`.
+- Marca temporal GPS disponible, no posterior a la captura y con antigüedad estrictamente menor a `30 s`.
 
-Los umbrales son configurables en el constructor del verificador, con esos valores como predeterminados.
+Los valores predeterminados son configurables en el constructor del servicio. Los estados de `EstadoVerificacionVisita` son:
 
-### Estados `EstadoVerificacionVisita`
+| Estado | Significado |
+| --- | --- |
+| `coleccionado` | La lectura GPS pasa precisión y antigüedad, y está dentro del límite de distancia. |
+| `fueraDeRango` | Precisión y antigüedad son válidas, pero la distancia excede el límite; se conserva la distancia calculada. |
+| `pendienteGps` | No hay lectura GPS. |
+| `pendientePrecision` | La precisión falta, no es válida o supera el máximo. |
+| `pendienteAntiguedad` | Falta la marca temporal, es posterior a la captura o tiene 30 s o más. |
 
-- `coleccionado`: la lectura cumple precisión y antigüedad, y la distancia está dentro del límite.
-- `fueraDeRango`: GPS, precisión y antigüedad son válidos, pero la distancia excede el límite. Se almacena `distanciaMetros` para mostrar una aproximación.
-- `pendienteGps`: no hay lectura GPS.
-- `pendientePrecision`: falta la precisión, no es válida o supera `30 m`.
-- `pendienteAntiguedad`: falta la marca temporal, es posterior a la captura o tiene `30 s` o más.
+La validación se resuelve en orden: disponibilidad de GPS, precisión, antigüedad y distancia. Los estados pendientes y fuera de rango se guardan como visitas/recuerdos, pero no aumentan el progreso.
 
-La validación se efectúa en ese orden: GPS, precisión, antigüedad y distancia. Un resultado pendiente o fuera de rango se conserva como visita/recuerdo, pero no cuenta para el progreso.
+Cada `registerVisit()` agrega una visita nueva, aunque ya exista otra del mismo lugar. `CollectionProvider` obtiene los IDs únicos de lugares con visitas `coleccionado` y los intersecta con el catálogo activo. Por tanto:
 
-### Recuerdos repetidos y conteo
+- Progreso general = lugares activos únicos coleccionados / lugares activos del catálogo.
+- Progreso por zona = el mismo cálculo dentro de cada zona.
+- Visitas repetidas no duplican el numerador; lugares inactivos o fuera del catálogo no cuentan.
+- `CollectionProgress.fraction` devuelve cero cuando el total es cero.
 
-Cada llamada a `registerVisit()` agrega y persiste una nueva visita; no reemplaza los recuerdos anteriores de ese lugar. `CollectionProvider.collectedPlaceIds` deriva un conjunto de IDs de lugar desde las visitas `coleccionado`. Por eso varias visitas válidas al mismo lugar no duplican el progreso.
+## Pantallas y pruebas existentes
 
-`overallProgress` calcula:
+`HomeScreen` ofrece tres destinos: Cámara, Galería y Colección. `CollectionScreen` ya muestra el origen/estado del catálogo, advertencias, progreso general y por zona, catálogo filtrable por zona, filtro de pendientes, refresco manual e historial de visitas. La cámara también permite registrar una visita pendiente de GPS eligiendo un lugar.
 
-`lugares activos únicos coleccionados / lugares activos del catálogo`
+Hay pruebas en:
 
-`progressByZone` aplica el mismo cálculo dentro de cada zona. Solo los IDs que están en el catálogo activo cuentan; visitas pendientes, fuera de rango o a lugares inactivos no aumentan el numerador. `CollectionProgress` expone `collected`, `total` y `fraction` (cero si el total es cero).
+- `test/places_catalog_test.dart`: catálogo, modelo, caché/respaldo, respuestas remotas, errores y combinación de lugares.
+- `test/collection_state_test.dart`: validación GPS, persistencia, estados de visita y progreso único.
+- `test/collection_screen_test.dart`: presentación de progreso, filtros, refresco del catálogo y mensajes de error.
+- `test/widget_test.dart`: pruebas existentes del proyecto de cámara/fotos y widgets.
 
-## Caché, resiliencia y responsabilidades
-
-- **Catálogo local:** el repositorio intenta leer la caché del catálogo (`quito_collector.catalog.v1`) y recurre al asset curado si falta o no se puede usar. Si el asset es inválido o no se puede cargar, propaga un `CatalogException`; no sustituye el error por una lista vacía.
-- **Actualización remota:** al iniciar la aplicación, el provider carga el catálogo disponible y ejecuta el refresco en segundo plano. Una respuesta remota vacía, un fallo HTTP/red/timeout o datos inválidos se exponen como advertencia y se conserva el catálogo local. Si falla el guardado de caché, los lugares remotos obtenidos siguen disponibles en memoria con la advertencia correspondiente.
-- **Visitas:** `VisitsRepository` maneja JSON versionado en otra clave de `SharedPreferences` y comunica errores mediante `VisitsRepositoryException`. Las visitas no dependen de conservar el archivo JPEG.
-- **Fotos:** `PhotoStorageService` sigue a cargo de guardar, cargar, borrar y exportar archivos/imágenes; sus implementaciones varían por plataforma. La lista de visitas no se almacena como parte de ese servicio.
-- **Cámara:** el estado de cámara, captura y flujo GPS sigue siendo local a `CameraScreen`. La interacción con Provider ocurre al terminar el editor y guardar la imagen, reduciendo reconstrucciones innecesarias del preview y evitando transferir el ciclo de vida del controlador a un provider global.
-
-`SharedPreferences` proporciona persistencia local sencilla, no una base de datos cifrada. La caché y las visitas están separadas por clave, pero ambas usan el mismo mecanismo de preferencias.
-
-## Guía rápida para el Bloque B
-
-### Estado que ya se puede consumir desde la UI
-
-Con `context.watch<PlacesCatalogProvider>()` o `Selector` se pueden presentar el catálogo, sus estados de carga/refresco, el origen, fecha de actualización y advertencias; la actualización se solicita con `refresh()`.
-
-Con `context.watch<CollectionProvider>()` se pueden leer `visits`, `collectedPlaceIds`, `overallProgress`, `progressByZone`, `isLoading` y `error`. Para acciones que no deben suscribir/reconstruir el widget, se puede usar `context.read<CollectionProvider>()`. La escritura se realiza con `registerVisit(...)`; para asociar automáticamente la lectura GPS con el lugar activo más cercano existe `registerNearestVisit(...)`.
-
-Los providers ya notifican cambios, pero todavía no hay una pantalla que presente el catálogo, el progreso general/por zona, el historial de recuerdos o una acción manual de refresco. Tampoco se fusionan lugares duplicados de distintas fuentes por similitud geográfica o nombre: el repositorio combina por ID.
-
-### Pruebas existentes
-
-Ejecutar desde la raíz del proyecto:
+Para ejecutar las pruebas y el análisis desde la raíz:
 
 ```shell
 flutter test
 flutter analyze
 ```
 
-- `test/collection_state_test.dart`: estados válido, lejos, sin GPS, precisión insuficiente y lectura antigua; persistencia y restauración de visitas; progreso único por lugar y zona, excluyendo lugares inactivos.
-- `test/places_catalog_test.dart`: validación/serialización de modelos, carga local, variedad del asset, respaldo ante error remoto, guardado y lectura de caché, actualización de registros del mismo ID y manejo de respuestas Overpass inválidas, HTTP y timeout.
-- `test/widget_test.dart`: pruebas existentes del procesamiento EXIF/efectos y widgets GPS/selector; no es una prueba de integración de la nueva pantalla de colección.
+La existencia de estos tests no sustituye la validación manual en dispositivos físicos. No se afirma en este README que esos comandos se hayan vuelto a ejecutar al editar esta documentación.
 
-### Pendiente de construir y verificar
+## Pendiente antes del cierre
 
-- Diseñar e implementar las pantallas/controles de catálogo, colección, progreso e historial; decidir con el equipo cómo presentar errores y advertencias.
-- Revisar con datos reales si la fusión por ID y las zonas `Quito (zona por asignar)` son suficientes; definir cómo se catalogan o agrupan los lugares remotos.
-- Probar en dispositivos físicos permisos GPS, precisión y timestamps, funcionamiento sin conexión, persistencia entre reinicios y el comportamiento al editar/refrescar GPS después de una captura.
-- Añadir pruebas de widgets/integración cuando existan las pantallas, además de casos de error de almacenamiento y flujos reales de cámara.
-- Completar en pareja los aportes, decisiones de diseño, commits y evaluación de herramientas de IA usando las plantillas siguientes.
+- Revisar con el equipo el diseño y los flujos finales de las pantallas existentes; confirmar la navegación y los casos vacíos/error en el dispositivo objetivo.
+- Validar en dispositivos físicos permisos de cámara/ubicación, precisión y antigüedad GPS, visitas sin ubicación, funcionamiento sin red, persistencia tras reiniciar y comportamiento al eliminar una foto asociada.
+- Confirmar la calidad de las coordenadas del catálogo curado y la clasificación de zonas de resultados remotos; el fallback remoto puede ser simplemente `Quito`.
+- Verificar atribución de OpenStreetMap y el uso de los datos según corresponda antes de publicar.
+- Generar y probar el APK que se vaya a entregar, y preparar/verificar el video demostrativo. Este README no registra un APK ni un video como entregables ya validados.
+- Completar la fila del otro integrante con sus propios aportes, archivos, commits y validaciones.
+- Revisar conjuntamente el registro de interacciones con IA y confirmar que las decisiones y resultados anotados coincidan con el trabajo que se presentará.
 
 ## Registro de aportes del equipo
 
-Completar con información comprobable del repositorio. Registrar rutas modificadas y hashes/títulos de commits reales; no atribuir trabajo ni commits antes de verificarlos.
+Los commits indicados abajo corresponden al historial actual del repositorio. La lista de archivos destaca los cambios de las contribuciones de Gabriel; no atribuye a Gabriel los commits posteriores del otro integrante.
 
-| Integrante | Aporte/tarea | Archivos reales | Commit(s) real(es) | Revisión o validación |
-| --- | --- | --- | --- | --- |
-| [Nombre] | [Qué implementó o revisó] | `[ruta/archivo.dart]` | `[hash corto — título]` | [Pruebas, revisión conjunta o pendiente] |
-| [Nombre] | [Qué implementó o revisó] | `[ruta/archivo.dart]` | `[hash corto — título]` | [Pruebas, revisión conjunta o pendiente] |
+| Integrante | Aportes y archivos comprobables | Commits reales | Validación registrada |
+| --- | --- | --- | --- |
+| Gabriel | Idea/documentación inicial y README (`README.md`); catálogo curado, modelos, fuente Overpass y repositorio/caché (`assets/data/lugares_quito.json`, `lib/models/lugar_quito.dart`, `lib/models/visita_registrada.dart`, `lib/services/overpass_places_service.dart`, `lib/services/places_catalog_repository.dart`, `lib/services/places_catalog_source.dart`, `test/places_catalog_test.dart`, `pubspec.yaml`, `pubspec.lock`, `android/app/src/main/AndroidManifest.xml`); providers, persistencia de visitas y verificación (`lib/main.dart`, `lib/providers/collection_provider.dart`, `lib/providers/places_catalog_provider.dart`, `lib/services/visit_verification_service.dart`, `lib/services/visits_repository.dart`, `lib/screens/camera_screen.dart`, `test/collection_state_test.dart`). | `53f51fd — Idea inicial`; `471819e — agregar modelos, catálogo inicial de Quito, servicio Overpass y caché`; `2d631a8 — se añadio logica de validacion para fotos/localizacion, Provider state  y persistencia de visitas`; `5c7ff47 — Update README.md`. | En interacciones registradas se reportaron `flutter test` y `flutter analyze` exitosos para los cambios de catálogo y colección, y `git diff --check` limpio para la documentación de entonces. No representa una ejecución hecha durante esta actualización. |
+| Otro integrante — completar por su cuenta | Pendiente: añadir sus aportes y archivos reales. | Pendiente: registrar sus hashes y títulos reales. | Pendiente: registrar sus pruebas/revisiones y verificaciones. |
 
-### Plantilla para una interacción con IA
+## Registro de interacciones reales con IA (Gabriel)
 
-Registrar únicamente interacciones que hayan influido en una decisión o cambio del proyecto y completar la validación con resultados reales.
+Registros resumidos de interacciones conservadas en el historial del proyecto. Las validaciones descritas son las que quedaron registradas en esas interacciones, no una declaración de ejecución durante la edición actual del README.
 
-| Fecha | Integrante | Consulta/objetivo | Respuesta o propuesta evaluada | Decisión del equipo y motivo | Validación (archivos, pruebas o dispositivo) |
+| Fecha | Integrante | Consulta/objetivo | Propuesta evaluada | Decisión | Validación registrada |
 | --- | --- | --- | --- | --- | --- |
-| [AAAA-MM-DD] | [Nombre] | [Consulta resumida] | [Propuesta que se evaluó] | [Aceptada, adaptada o descartada; por qué] | [Rutas y comandos/resultados reales] |
+| 2026-12-12 | Gabriel | Diseñar la arquitectura, opciones de catálogo remoto y regla de colección antes de implementar. | Se propuso catálogo local más Overpass (también se mencionó Wikidata como alternativa), visitas con GPS reciente/preciso y progreso por lugares únicos. | Adaptada: se implementó el respaldo curado con Overpass; Wikidata no forma parte del código. Los límites finales y estados se reflejan en `VisitVerificationService` y `EstadoVerificacionVisita`. | La propuesta quedó reflejada y evolucionó en `assets/data/lugares_quito.json`, `lib/services/overpass_places_service.dart`, `lib/services/places_catalog_repository.dart`, `lib/services/visit_verification_service.dart` y `test/places_catalog_test.dart`; en la interacción de implementación se reportaron `flutter test` (16 pruebas), `flutter analyze` sin problemas y `git diff --check` limpio. |
+| 2026-12-13 | Gabriel | Implementar providers, persistencia de visitas separada de fotos y regla GPS/progreso sin reestructurar innecesariamente la cámara. | Se planteó mantener local el ciclo de vida del controlador/stream GPS y leer Provider puntualmente; persistir visitas independientemente de los JPEG. | Aplicada con los nombres y contratos reales del proyecto; `photo_storage_service.dart` no se convirtió en almacenamiento de visitas y la cámara no quedó envuelta en un `Consumer` global. | `lib/main.dart`, `lib/providers/collection_provider.dart`, `lib/providers/places_catalog_provider.dart`, `lib/services/visits_repository.dart`, `lib/services/visit_verification_service.dart`, `lib/screens/camera_screen.dart`, `test/collection_state_test.dart`; en esa interacción se reportaron `flutter analyze` y `flutter test` sin errores. Commit relacionado: `2d631a8`. |
+| 2026-12-13 | Gabriel | Documentar arquitectura, comportamiento, pruebas y pendientes del Bloque B en el README. | Se propuso una guía técnica que distinguiera implementación existente de pantallas y validación aún pendientes. | Adaptada al estado de ese momento y registrada en el README; la actualización presente corrige las secciones desfasadas con base en el código e historial posteriores. | `README.md`; en la interacción documental se reportó `git diff --check` limpio y no se ejecutaron tests por ser un cambio solo de documentación. Commit relacionado: `5c7ff47`. |
