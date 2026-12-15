@@ -52,7 +52,7 @@ class _CameraScreenState extends State<CameraScreen>
   List<CameraDescription> _cameras = const [];
   CameraController? _controller;
   int _selectedCameraIndex = 0;
-  FlashMode _flashMode = FlashMode.auto;
+  FlashMode _flashMode = kIsWeb ? FlashMode.off : FlashMode.auto;
   PhotoEffect _selectedEffect = PhotoEffect.original;
 
   bool _isInitializingCamera = true;
@@ -148,10 +148,12 @@ class _CameraScreenState extends State<CameraScreen>
 
     try {
       await controller.initialize();
-      try {
-        await controller.setFlashMode(_flashMode);
-      } catch (_) {
-        // Some lenses (e.g. front cameras) do not support flash modes.
+      if (!kIsWeb) {
+        try {
+          await controller.setFlashMode(_flashMode);
+        } catch (_) {
+          // Some lenses (e.g. front cameras) do not support flash modes.
+        }
       }
       if (!mounted) {
         await controller.dispose();
@@ -281,6 +283,13 @@ class _CameraScreenState extends State<CameraScreen>
     setState(() => _isCapturing = true);
     try {
       final capturedAt = DateTime.now();
+      if (!kIsWeb) {
+        try {
+          await controller.setFlashMode(_flashMode);
+        } catch (_) {
+          // Ignore unsupported flash/torch mode during capture.
+        }
+      }
       final xFile = await controller.takePicture();
       final bytes = await xFile.readAsBytes();
 
