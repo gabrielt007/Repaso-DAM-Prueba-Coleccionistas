@@ -10,6 +10,19 @@ import '../services/photo_storage_service.dart';
 import '../widgets/effect_preview_wrapper.dart';
 import '../widgets/effect_selector_bar.dart';
 
+/// Result returned when the user saves a photo from [PhotoEditorScreen].
+class PhotoEditorResult {
+  const PhotoEditorResult({
+    required this.savedPhoto,
+    required this.effectiveCapturedAt,
+    required this.gps,
+  });
+
+  final SavedPhoto savedPhoto;
+  final DateTime effectiveCapturedAt;
+  final GpsMetadata? gps;
+}
+
 /// Post-capture screen where the user can change/preview effects, review or refresh
 /// GPS coordinates, add an optional note, and save the JPEG with embedded EXIF metadata.
 class PhotoEditorScreen extends StatefulWidget {
@@ -38,6 +51,7 @@ class PhotoEditorScreen extends StatefulWidget {
 
 class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   late PhotoEffect _selectedEffect;
+  late DateTime _effectiveCapturedAt;
   GpsMetadata? _gps;
   bool _isRefreshingGps = false;
   bool _isSaving = false;
@@ -49,6 +63,7 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   void initState() {
     super.initState();
     _selectedEffect = widget.initialEffect;
+    _effectiveCapturedAt = widget.capturedAt;
     _gps = widget.initialGps;
     if (_gps == null) {
       _refreshGps();
@@ -75,6 +90,7 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
       _isRefreshingGps = false;
       if (result.hasLocation) {
         _gps = result.gps;
+        _effectiveCapturedAt = DateTime.now();
       } else {
         _gpsMessage = result.errorMessage ?? 'No se pudo obtener ubicación GPS.';
       }
@@ -92,7 +108,7 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
             effect: _selectedEffect,
             gps: _gps,
             note: _noteController.text,
-            capturedAt: widget.capturedAt,
+            capturedAt: _effectiveCapturedAt,
           );
 
       final outcome = await widget.storageService.saveProcessedJpeg(
@@ -133,7 +149,13 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
         ),
       );
 
-      Navigator.of(context).pop<SavedPhoto>(outcome.savedPhoto);
+      Navigator.of(context).pop<PhotoEditorResult>(
+        PhotoEditorResult(
+          savedPhoto: outcome.savedPhoto,
+          effectiveCapturedAt: _effectiveCapturedAt,
+          gps: _gps,
+        ),
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _isSaving = false);

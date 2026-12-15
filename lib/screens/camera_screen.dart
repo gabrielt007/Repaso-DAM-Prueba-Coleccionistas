@@ -4,6 +4,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../models/gps_metadata.dart';
 import '../models/lugar_quito.dart';
@@ -19,8 +20,6 @@ import '../services/visits_repository.dart';
 import '../widgets/effect_preview_wrapper.dart';
 import '../widgets/effect_selector_bar.dart';
 import '../widgets/gps_status_pill.dart';
-
-import 'package:provider/provider.dart';
 
 import 'photo_editor_screen.dart';
 
@@ -341,7 +340,7 @@ class _CameraScreenState extends State<CameraScreen>
     GpsMetadata? gps,
     DateTime capturedAt,
   ) async {
-    final saved = await Navigator.of(context).push<SavedPhoto>(
+    final editorResult = await Navigator.of(context).push<PhotoEditorResult>(
       MaterialPageRoute(
         builder: (_) => PhotoEditorScreen(
           sourceBytes: bytes,
@@ -355,13 +354,15 @@ class _CameraScreenState extends State<CameraScreen>
       ),
     );
 
-    if (saved != null && mounted) {
+    if (editorResult != null && mounted) {
+      final saved = editorResult.savedPhoto;
+      final effectiveCapturedAt = editorResult.effectiveCapturedAt;
       widget.onPhotoSaved(saved);
       try {
         final collection = context.read<CollectionProvider>();
-        final gps = saved.exif.gps;
+        final effectiveGps = saved.exif.gps ?? editorResult.gps;
         final VisitaRegistrada? visit;
-        if (gps == null) {
+        if (effectiveGps == null) {
           final catalog = context.read<PlacesCatalogProvider>();
           var places = catalog.activePlaces;
           if (places.isEmpty) {
@@ -384,14 +385,14 @@ class _CameraScreenState extends State<CameraScreen>
           if (!mounted || selectedPlace == null) return;
           visit = await collection.registerVisit(
             place: selectedPlace,
-            capturedAt: capturedAt,
+            capturedAt: effectiveCapturedAt,
             gps: null,
             photo: saved,
           );
         } else {
           visit = await collection.registerNearestVisit(
-            capturedAt: capturedAt,
-            gps: gps,
+            capturedAt: effectiveCapturedAt,
+            gps: effectiveGps,
             photo: saved,
           );
         }
