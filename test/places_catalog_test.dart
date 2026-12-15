@@ -12,6 +12,21 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _FailingWritePreferences implements SharedPreferences {
+  _FailingWritePreferences(this._delegate);
+
+  final SharedPreferences _delegate;
+
+  @override
+  String? getString(String key) => _delegate.getString(key);
+
+  @override
+  Future<bool> setString(String key, String value) async => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -26,6 +41,48 @@ void main() {
           'latitud': 91,
           'longitud': -78.5,
           'radioMetros': 100,
+        }),
+        throwsFormatException,
+      );
+    });
+
+    test('rechaza radio fuera de rango, campos vacíos o tipos inválidos en LugarQuito', () {
+      expect(
+        () => LugarQuito.fromJson({
+          'id': 'test',
+          'nombre': 'Lugar cero',
+          'zona': 'Centro',
+          'categoria': 'Museo',
+          'latitud': -0.22,
+          'longitud': -78.51,
+          'radioMetros': 0,
+        }),
+        throwsFormatException,
+      );
+
+      expect(
+        () => LugarQuito.fromJson({
+          'id': 'test',
+          'nombre': 'Lugar gigante',
+          'zona': 'Centro',
+          'categoria': 'Museo',
+          'latitud': -0.22,
+          'longitud': -78.51,
+          'radioMetros': 6000,
+        }),
+        throwsFormatException,
+      );
+
+      expect(
+        () => LugarQuito.fromJson({
+          'id': 'test',
+          'nombre': '   ',
+          'zona': 'Centro',
+          'categoria': 'Museo',
+          'latitud': -0.22,
+          'longitud': -78.51,
+          'radioMetros': 100,
+          'activo': 'true',
         }),
         throwsFormatException,
       );
@@ -47,6 +104,42 @@ void main() {
       expect(restored.fotoId, visit.fotoId);
       expect(restored.fecha, visit.fecha);
     });
+
+    test('rechaza datos inconsistentes o inválidos al deserializar VisitaRegistrada', () {
+      expect(
+        () => VisitaRegistrada.fromJson({
+          'id': 'v1',
+          'lugarId': 'quito-plaza-grande',
+          'fecha': '2026-12-12T10:00:00Z',
+          'estado': 'estado_inexistente',
+        }),
+        throwsFormatException,
+      );
+
+      // Latitud presente sin longitud
+      expect(
+        () => VisitaRegistrada.fromJson({
+          'id': 'v2',
+          'lugarId': 'quito-plaza-grande',
+          'fecha': '2026-12-12T10:00:00Z',
+          'estado': 'coleccionado',
+          'latitud': -0.22,
+        }),
+        throwsFormatException,
+      );
+
+      // Precisión negativa
+      expect(
+        () => VisitaRegistrada.fromJson({
+          'id': 'v3',
+          'lugarId': 'quito-plaza-grande',
+          'fecha': '2026-12-12T10:00:00Z',
+          'estado': 'pendientePrecision',
+          'precisionMetros': -4,
+        }),
+        throwsFormatException,
+      );
+    });
   });
 
   group('PlacesCatalogRepository', () {
@@ -67,6 +160,65 @@ void main() {
       expect(snapshot.origin, CatalogOrigin.asset);
       expect(snapshot.places.single.id, 'quito-test');
       expect(snapshot.warning, isNull);
+    });
+
+    test('recurre al asset curado y expone advertencia si la caché está corrupta', () async {
+      SharedPreferences.setMockInitialValues({
+        'quito_collector.catalog.v1': '{json-roto',
+      });
+      final preferences = await SharedPreferences.getInstance();
+      final repository = PlacesCatalogRepository(
+        remoteSource: _FakeSource(() async => const []),
+        preferences: preferences,
+        assetBundle: _StringAssetBundle(_catalogJson([_place()])),
+      );
+
+      final snapshot = await repository.loadCatalog();
+
+      expect(snapshot.origin, CatalogOrigin.asset);
+      expect(snapshot.places.single.id, 'quito-test');
+      expect(snapshot.warning?.code, CatalogErrorCode.invalidData);
+    });
+
+    test('conserva catálogo local con advertencia noResults si la fuente remota devuelve vacío', () async {
+      final preferences = await SharedPreferences.getInstance();
+      final repository = PlacesCatalogRepository(
+        remoteSource: _FakeSource(() async => const []),
+        preferences: preferences,
+        assetBundle: _StringAssetBundle(_catalogJson([_place()])),
+      );
+
+      final snapshot = await repository.refreshCatalog();
+
+      expect(snapshot.origin, CatalogOrigin.asset);
+      expect(snapshot.places.single.id, 'quito-test');
+      expect(snapshot.warning?.code, CatalogErrorCode.noResults);
+    });
+
+    test('mantiene lugares remotos en memoria con advertencia cache si falla guardar caché', () async {
+      final basePrefs = await SharedPreferences.getInstance();
+      final failingPrefs = _FailingWritePreferences(basePrefs);
+      final remotePlace = LugarQuito(
+        id: 'osm:node:77',
+        nombre: 'Mirador remoto',
+        zona: 'Norte',
+        categoria: 'Mirador',
+        latitud: -0.18,
+        longitud: -78.48,
+        radioMetros: 100,
+        fuente: 'OpenStreetMap',
+      );
+      final repository = PlacesCatalogRepository(
+        remoteSource: _FakeSource(() async => [remotePlace]),
+        preferences: failingPrefs,
+        assetBundle: _StringAssetBundle(_catalogJson([_place()])),
+      );
+
+      final snapshot = await repository.refreshCatalog();
+
+      expect(snapshot.origin, CatalogOrigin.remote);
+      expect(snapshot.places.map((p) => p.id), contains('osm:node:77'));
+      expect(snapshot.warning?.code, CatalogErrorCode.cache);
     });
 
     test(
@@ -261,6 +413,46 @@ void main() {
         expect(places.single.latitud, -0.2201);
       },
     );
+
+    test('lanza invalidData si elements no es una lista o todos los elementos carecen de datos válidos', () async {
+      final missingElementsService = OverpassPlacesService(
+        client: MockClient((_) async => http.Response('{"ok":true}', 200)),
+      );
+      await expectLater(
+        missingElementsService.fetchPlaces(),
+        throwsA(
+          isA<CatalogException>().having(
+            (error) => error.code,
+            'code',
+            CatalogErrorCode.invalidData,
+          ),
+        ),
+      );
+
+      final invalidElementsService = OverpassPlacesService(
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'elements': [
+                {'type': 'node', 'id': 1, 'lat': -0.22, 'lon': -78.51, 'tags': {}},
+                {'type': 'node', 'id': 2, 'tags': {'name': 'Sin coordenadas'}},
+              ],
+            }),
+            200,
+          ),
+        ),
+      );
+      await expectLater(
+        invalidElementsService.fetchPlaces(),
+        throwsA(
+          isA<CatalogException>().having(
+            (error) => error.code,
+            'code',
+            CatalogErrorCode.invalidData,
+          ),
+        ),
+      );
+    });
 
     test(
       'prioriza etiqueta de zona de OSM cuando está disponible',
